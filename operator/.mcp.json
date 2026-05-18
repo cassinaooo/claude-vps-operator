@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "_comment": "GCE MCP is configured at the user level via the Claude.ai connector, not here. This file is for project-local MCP servers if you add any (e.g., a custom worker-management MCP). Remove this comment block when adding real servers."
+  }
+}
