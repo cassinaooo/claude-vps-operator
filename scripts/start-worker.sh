@@ -21,7 +21,7 @@ HERE="$(dirname "$0")"
 set -euo pipefail
 
 PROJECT="$1"
-REPO_URL="$2"
+REPO_URL="${2:-}"
 PROJECT_DIR="$HOME/projects/$PROJECT"
 SERVICE_NAME="claude-worker-$PROJECT"
 UNIT_PATH="$HOME/.config/systemd/user/$SERVICE_NAME.service"
