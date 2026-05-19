@@ -54,6 +54,14 @@ if ! command -v node >/dev/null || [[ "$(node --version)" != v20* ]]; then
 fi
 
 # ---------------------------------------------------------------------------
+# 3.5. Install claude/vercel/supabase to /usr/local (system prefix) so they
+# are available to every user on the VM regardless of home-directory permissions.
+# --userconfig /dev/null prevents any per-user .npmrc from overriding the prefix.
+# ---------------------------------------------------------------------------
+npm --userconfig /dev/null install -g --prefix /usr/local \
+  @anthropic-ai/claude-code vercel supabase
+
+# ---------------------------------------------------------------------------
 # 4. Docker (rootless) + docker compose v2
 # ---------------------------------------------------------------------------
 # Rootless mode: the docker daemon runs as the `claude` user inside a user
@@ -201,23 +209,8 @@ if ! grep -q 'npm-global/bin' ~/.profile; then
 fi
 export PATH="$HOME/.npm-global/bin:$PATH"
 
-# Install Claude Code (skip if already present and recent enough)
-if ! command -v claude >/dev/null; then
-  echo ">>> Installing Claude Code..."
-  npm install -g @anthropic-ai/claude-code
-else
-  echo ">>> Claude Code already installed: $(claude --version 2>/dev/null || echo unknown)"
-fi
-
-# Install Vercel + Supabase CLIs — used by worker agents for the reader-app
-# and similar Next.js + Supabase projects. Auth is interactive (`vercel login`,
-# `supabase login`); the user does that once per VM.
-for tool in vercel supabase; do
-  if ! command -v "$tool" >/dev/null; then
-    echo ">>> Installing $tool CLI..."
-    npm install -g "$tool"
-  fi
-done
+# claude, vercel, and supabase are installed system-wide in section 3.5 —
+# no per-user install needed here.
 
 # Projects directory
 mkdir -p ~/projects
@@ -369,19 +362,6 @@ SETTINGS
 
 echo ">>> Per-user setup complete for $(whoami)."
 USEREOF
-
-# ---------------------------------------------------------------------------
-# 7.5. Symlink user-installed binaries into /usr/local/bin so every user
-# on the VM (including those who log in via GCP Console SSH as their Google
-# identity) can run claude, vercel, supabase, etc. without PATH surgery.
-# ---------------------------------------------------------------------------
-for bin in claude vercel supabase; do
-  src="/home/${SSH_USER}/.npm-global/bin/${bin}"
-  if [[ -f "$src" ]]; then
-    ln -sf "$src" "/usr/local/bin/${bin}"
-    echo ">>> Symlinked $bin -> /usr/local/bin/$bin"
-  fi
-done
 
 # ---------------------------------------------------------------------------
 # 8. Disable any ANTHROPIC_API_KEY at the system level
