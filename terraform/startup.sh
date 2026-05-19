@@ -217,8 +217,21 @@ if ! grep -q 'tokens.env' ~/.bashrc; then
   echo '[[ -f ~/.config/claude-vps/tokens.env ]] && source ~/.config/claude-vps/tokens.env' >> ~/.bashrc
 fi
 
-# Worker permission allowlist — pre-approves common dev tools so phone-side
-# prompts are rare. Edit ~/.claude/settings.json to adjust.
+# Worker permissions — two-list model:
+#
+#   allow  Pre-approved for routine build/test/debug/GCS work. No prompt.
+#   deny   Always requires manual approval, even when the allow prefix would
+#          otherwise match. Covers irreversible or production-mutating ops:
+#            sudo/su/systemctl/shutdown/reboot — privilege escalation / host control
+#            git push --force/-f               — rewrites remote history
+#            git reset --hard                  — irreversible local discard
+#            git branch -D                     — force branch deletion
+#            gh pr merge                       — merges to main from a remote session
+#            gcloud storage rm/rb              — deletes objects or entire buckets
+#            gcloud iam                        — any IAM mutation
+#            npm install                       — production dependency changes
+#
+# Edit ~/.claude/settings.json on the VM to adjust without reprovisioning.
 mkdir -p ~/.claude
 cat > ~/.claude/settings.json <<'SETTINGS'
 {
