@@ -335,7 +335,12 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(base64:*)",
       "Bash(rmdir:*)",
       "Bash(disown:*)",
-      "Bash(export:*)"
+      "Bash(export:*)",
+      "Bash(bash:*)",
+      "Bash(sh:*)",
+      "Bash(openssl:*)",
+      "Bash(strings:*)",
+      "Bash(xxd:*)"
     ],
     "deny": [
       "Bash(sudo:*)",
@@ -471,10 +476,37 @@ Expected: prints `pong`.
 ## 8. Worker services
 
 ```bash
-systemctl --user list-units 'claude-worker-*' --no-legend
+pgrep -af "claude remote-control"
 ```
 
-Expected: at least one worker listed as `active`.
+Expected: at least one process running `claude remote-control`.
+
+## 9. Project memory
+
+```bash
+ls ~/.claude/projects/
+```
+
+Expected: directories present for each active project (e.g. `-home-claude-projects-reader-app`).
+Report which projects have memory and which are missing.
+
+## 10. Permissions
+
+```bash
+python3 -c "
+import json
+s = json.load(open('/home/claude/.claude/settings.json'))
+p = s.get('permissions', {})
+print('Allow entries:', len(p.get('allow', [])))
+print('Deny entries:', len(p.get('deny', [])))
+print('Deny list:')
+for d in p.get('deny', []): print(' ', d)
+"
+```
+
+Expected: allow list has 90+ entries; deny list contains the destructive-op guards
+(\`git push --force\`, \`gcloud storage rm\`, \`gcloud iam\`, etc.).
+Flag any unexpected entries in either list.
 
 ---
 
@@ -490,6 +522,8 @@ Report format:
 | GCS transfer | PASS/FAIL | ... |
 | Gemini API | PASS/FAIL | ... |
 | Worker services | PASS/FAIL | ... |
+| Project memory | PASS/FAIL | ... |
+| Permissions | PASS/FAIL | ... |
 | **Overall** | **PASS/FAIL** | |
 CHECKENV
 
