@@ -306,7 +306,14 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(lsof:*)",
       "Bash(nohup:*)",
       "Bash(vercel:*)",
-      "Bash(supabase:*)"
+      "Bash(supabase:*)",
+      "Bash(gcloud:*)",
+      "Bash(gsutil:*)",
+      "Bash(pgrep:*)",
+      "Bash(chmod:*)",
+      "Bash(base64:*)",
+      "Bash(rmdir:*)",
+      "Bash(disown:*)"
     ],
     "deny": [
       "Bash(sudo:*)",
