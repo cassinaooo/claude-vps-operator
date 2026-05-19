@@ -320,7 +320,16 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(su:*)",
       "Bash(systemctl:*)",
       "Bash(shutdown:*)",
-      "Bash(reboot:*)"
+      "Bash(reboot:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git branch -D:*)",
+      "Bash(gh pr merge:*)",
+      "Bash(gcloud storage rm:*)",
+      "Bash(gcloud storage rb:*)",
+      "Bash(gcloud iam:*)",
+      "Bash(npm install:*)"
     ]
   }
 }
