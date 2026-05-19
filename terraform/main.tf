@@ -84,6 +84,37 @@ resource "google_service_account" "claude_vps" {
   display_name = "Claude VPS — minimal-perms SA"
 }
 
+# Transfer area bucket — workers upload files and generate short-lived signed
+# URLs to share them (e.g. screenshots) without making the bucket public.
+resource "google_storage_bucket" "transfer_area" {
+  name          = var.transfer_bucket_name
+  location      = var.region
+  force_destroy = true
+
+  uniform_bucket_level_access = true
+
+  # Auto-delete objects after 7 days — transfer area is ephemeral by design.
+  lifecycle_rule {
+    condition { age = 7 }
+    action    { type = "Delete" }
+  }
+}
+
+# VM SA can create, read, and delete objects in the transfer bucket.
+resource "google_storage_bucket_iam_member" "vps_transfer_write" {
+  bucket = google_storage_bucket.transfer_area.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.claude_vps.email}"
+}
+
+# SA can sign its own tokens, which is required for generating signed URLs
+# via `gcloud storage sign-url`. Without this, signing fails with a 403.
+resource "google_service_account_iam_member" "vps_sign_blobs" {
+  service_account_id = google_service_account.claude_vps.name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${google_service_account.claude_vps.email}"
+}
+
 # Grant the operator IAP tunnel access. Without this, IAM blocks the tunnel
 # before sshd ever sees a packet.
 resource "google_project_iam_member" "iap_tunnel_user" {

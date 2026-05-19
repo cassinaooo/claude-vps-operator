@@ -41,6 +41,12 @@ variable "ssh_user" {
   default     = "claude"
 }
 
+variable "transfer_bucket_name" {
+  description = "Name of the GCS bucket workers use to stage files for signed-URL sharing."
+  type        = string
+  default     = "<transfer-bucket>"
+}
+
 variable "ssh_pubkey_path" {
   description = "Path to the public SSH key to install on the VM"
   type        = string
