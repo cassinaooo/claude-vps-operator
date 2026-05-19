@@ -97,17 +97,31 @@ the WSL filesystem (e.g. `~/claude-code-vps-operator`).
 7. Paste `terraform output ssh_config_snippet` into `~/.ssh/config` (WSL).
    Test with `ssh claude-vps` — the connection tunnels through Google IAP.
 
-8. SSH into the VM to authenticate Claude Code. You can use the GCP Console
-   browser SSH (connects as your Google identity) or `ssh claude-vps` from WSL
-   (connects as the `claude` user — both work):
+8. Authenticate Claude Code **as the `claude` user** — this is where workers
+   store their OAuth token, so it must be done under that account.
+
+   From WSL:
    ```bash
+   ssh claude-vps   # connects as claude
    claude
    # /login   — choose claude.ai, complete OAuth in the browser
    # /config  — enable "Push when Claude decides"
    # exit
+   exit
    ```
-   This is the only manual VM session in the normal workflow. Repeat if the
-   OAuth token expires.
+
+   Alternatively, from the GCP Console browser SSH (which connects as your
+   Google identity):
+   ```bash
+   sudo su - claude
+   claude
+   # /login
+   # /config  → enable "Push when Claude decides"
+   # exit
+   exit
+   ```
+
+   Repeat when the OAuth token expires.
 
 9. (Optional) Upload CLI tokens to Secret Manager:
    ```bash

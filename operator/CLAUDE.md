@@ -84,9 +84,11 @@ skipped. Workers pick up new values on their next Bash call — no restart neede
 
 - **CLI tokens** (vercel/supabase/github) flow through GCP Secret Manager.
   Workers source them from `~/.config/claude-vps/tokens.env` at startup.
-- **Claude.ai authentication** requires an interactive `/login` on the VM.
-  When a worker reports a Claude.ai auth error, tell the user to SSH in and
-  run `claude /login`. This is a once-per-VM cost (or once per OAuth expiry).
+- **Claude.ai authentication** requires an interactive `/login` run as the
+  `claude` user (that's who the workers run as). Two ways to get there:
+  `ssh claude-vps` from WSL (already connects as `claude`), or from the GCP
+  Console browser SSH: `sudo su - claude` then `claude /login`.
+  Once per VM, and again when the OAuth token expires.
 - **Workers restart automatically** via systemd after network outages or crashes
   (`RestartSec=15`). Check `journalctl --user -u claude-worker-<name>` if a
   worker appears stuck.
