@@ -92,7 +92,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=$PROJECT_DIR
-Environment=PATH=/snap/bin:/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
+Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
 Environment=DOCKER_HOST=unix:///run/user/%U/docker.sock
 ExecStart=/usr/local/bin/claude remote-control --name "$PROJECT" --spawn worktree --capacity 8
 Restart=on-failure

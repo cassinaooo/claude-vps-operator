@@ -54,6 +54,16 @@ fi
 npm --userconfig /dev/null install -g --prefix /usr/local \
   @anthropic-ai/claude-code vercel supabase
 
+# gcloud ships via snap, whose wrapper scripts need snap's runtime environment
+# and don't work inside systemd units with a restricted PATH. Symlink the real
+# binary from the snap package into /usr/local/bin so workers can call it directly.
+if command -v snap >/dev/null && snap list google-cloud-cli >/dev/null 2>&1; then
+  ln -sf /snap/google-cloud-cli/current/bin/gcloud /usr/local/bin/gcloud
+  ln -sf /snap/google-cloud-cli/current/bin/gsutil /usr/local/bin/gsutil
+elif command -v gcloud >/dev/null; then
+  ln -sf "$(command -v gcloud)" /usr/local/bin/gcloud
+fi
+
 # --- Docker (rootless) ---
 # The daemon runs inside the claude user's namespace. A container breakout
 # reaches the claude user on the host, not root.
