@@ -98,6 +98,28 @@ resource "google_project_iam_member" "vps_aiplatform_user" {
   depends_on = [google_project_service.aiplatform]
 }
 
+# State backup bucket — stores claude OAuth credentials, project memory, and
+# the GitHub SSH key so a recreated VM can restore them automatically at boot,
+# eliminating the need for a manual /login. Versioned so accidental overwrites
+# are recoverable. force_destroy=false so terraform destroy won't wipe backups.
+resource "google_storage_bucket" "backups" {
+  name          = "${var.project_id}-vps-backups"
+  location      = var.region
+  force_destroy = false
+
+  uniform_bucket_level_access = true
+
+  versioning {
+    enabled = true
+  }
+}
+
+resource "google_storage_bucket_iam_member" "vps_backup_write" {
+  bucket = google_storage_bucket.backups.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.claude_vps.email}"
+}
+
 # Transfer area bucket — workers upload files and generate short-lived signed
 # URLs to share them (e.g. screenshots) without making the bucket public.
 resource "google_storage_bucket" "transfer_area" {
