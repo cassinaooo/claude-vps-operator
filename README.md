@@ -194,6 +194,27 @@ printf '%s' "$PAT" | gcloud secrets versions add github-token --data-file=-
 Claude Code prompts automatically (workspace trust + "Enable Remote Control?")
 using a tmux session. No manual intervention needed.
 
+## Worker permissions
+
+Workers run with a two-list permission model in `~/.claude/settings.json`:
+
+**Pre-approved (no prompt):** file ops, git read/commit/push, gh, docker, npm scripts, node, python, curl, gcloud auth/storage read, Gemini API calls, jq, base64, process inspection.
+
+**Always prompts (deny list overrides allow):**
+
+| Command | Reason |
+|---|---|
+| `git push --force/-f` | Rewrites remote history |
+| `git reset --hard` | Irreversible local discard |
+| `git branch -D` | Force branch deletion |
+| `gh pr merge` | Merges to main from a remote session |
+| `gcloud storage rm/rb` | Deletes objects or buckets |
+| `gcloud iam *` | Any IAM mutation |
+| `npm install` | Production dependency changes |
+| `sudo/su/systemctl` | Privilege escalation / host control |
+
+To adjust without reprovisioning: edit `~/.claude/settings.json` directly on the VM. The startup script rewrites it on fresh VMs, so persist permanent changes in `terraform/startup.sh`.
+
 ## How things fit together
 
 - **`ANTHROPIC_API_KEY` on the VPS** — Remote Control uses OAuth (not an API key).
