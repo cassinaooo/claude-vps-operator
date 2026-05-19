@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 # Usage: ./start-worker.sh <project-name> [<git-repo-url>]
+#
+# Sets up a systemd --user worker for the given project. Handles two one-time
+# interactive prompts that Claude Code requires before it will run headlessly:
+#   1. Workspace trust dialog (per directory)
+#   2. "Enable Remote Control?" confirmation (per installation)
+# Both are accepted via a tmux session and stored in ~/.claude/ so systemd
+# restarts skip them automatically.
 set -euo pipefail
 
 PROJECT="${1:-}"
@@ -28,6 +35,7 @@ UNIT_PATH="$HOME/.config/systemd/user/$SERVICE_NAME.service"
 
 mkdir -p "$HOME/projects" "$HOME/.config/systemd/user"
 
+# 1. Clone or create project directory
 if [[ ! -d "$PROJECT_DIR" ]]; then
   if [[ -n "$REPO_URL" ]]; then
     echo ">>> Cloning $REPO_URL into $PROJECT_DIR..."
@@ -39,6 +47,36 @@ if [[ ! -d "$PROJECT_DIR" ]]; then
   fi
 fi
 
+# 2. Accept workspace trust dialog (one-time per directory).
+# Claude Code requires an interactive confirmation before running in a new
+# directory. We use tmux to drive the TUI: the trust dialog pre-selects
+# "Yes, I trust this folder", so Enter accepts it. If trust is already
+# accepted, claude opens the normal REPL and /exit closes it cleanly.
+echo ">>> Accepting workspace trust..."
+tmux new-session -d -s "trust-$PROJECT" -x 200 -y 50 2>/dev/null || true
+tmux send-keys -t "trust-$PROJECT" "cd '$PROJECT_DIR' && claude" Enter
+sleep 8
+tmux send-keys -t "trust-$PROJECT" "" Enter
+sleep 3
+tmux send-keys -t "trust-$PROJECT" "/exit" Enter
+sleep 3
+tmux kill-session -t "trust-$PROJECT" 2>/dev/null || true
+echo ">>> Workspace trust done."
+
+# 3. Accept the "Enable Remote Control?" prompt (one-time per installation).
+# Stored in ~/.claude/ so subsequent systemd restarts skip it. If already
+# accepted, remote-control starts immediately; tmux kill-session stops that
+# instance cleanly and systemd will bring it up as the managed unit.
+echo ">>> Enabling Remote Control..."
+tmux new-session -d -s "rc-accept-$PROJECT" -x 200 -y 50 2>/dev/null || true
+tmux send-keys -t "rc-accept-$PROJECT" "cd '$PROJECT_DIR' && claude remote-control --name '$PROJECT' --spawn worktree --capacity 8" Enter
+sleep 10
+tmux send-keys -t "rc-accept-$PROJECT" "y" Enter
+sleep 5
+tmux kill-session -t "rc-accept-$PROJECT" 2>/dev/null || true
+echo ">>> Remote Control enabled."
+
+# 4. Write systemd unit
 cat > "$UNIT_PATH" <<UNIT
 [Unit]
 Description=Claude Code Remote Control — $PROJECT
@@ -60,11 +98,12 @@ StandardError=journal
 WantedBy=default.target
 UNIT
 
+# 5. Enable and start
 systemctl --user daemon-reload
 systemctl --user enable "$SERVICE_NAME"
 systemctl --user restart "$SERVICE_NAME"
 
-sleep 2
+sleep 5
 if systemctl --user is-active --quiet "$SERVICE_NAME"; then
   echo ">>> $SERVICE_NAME is active."
 else
