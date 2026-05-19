@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Install + enable + start a Claude Code worker systemd unit on the VPS for a
-# given project. The project directory must already exist on the VPS at
-# ~/projects/<project-name>.
-#
-# Usage:
-#   ./start-worker.sh <project-name> [<git-repo-url>]
+# Usage: ./start-worker.sh <project-name> [<git-repo-url>]
 set -euo pipefail
 
 PROJECT="${1:-}"
@@ -15,9 +10,6 @@ if [[ -z "$PROJECT" ]]; then
   exit 1
 fi
 
-# Project name is interpolated into systemd unit content and filesystem paths.
-# Restrict to a safe charset to prevent unit-file directive injection (newlines)
-# and path traversal (slashes, ..).
 if [[ ! "$PROJECT" =~ ^[a-zA-Z0-9_-]+$ ]]; then
   echo "Project name must match ^[a-zA-Z0-9_-]+$ (got: $PROJECT)" >&2
   exit 1
@@ -36,7 +28,6 @@ UNIT_PATH="$HOME/.config/systemd/user/$SERVICE_NAME.service"
 
 mkdir -p "$HOME/projects" "$HOME/.config/systemd/user"
 
-# 1. Clone repo if URL given and dir doesn't exist
 if [[ ! -d "$PROJECT_DIR" ]]; then
   if [[ -n "$REPO_URL" ]]; then
     echo ">>> Cloning $REPO_URL into $PROJECT_DIR..."
@@ -48,7 +39,6 @@ if [[ ! -d "$PROJECT_DIR" ]]; then
   fi
 fi
 
-# 2. Write systemd unit
 cat > "$UNIT_PATH" <<UNIT
 [Unit]
 Description=Claude Code Remote Control — $PROJECT
@@ -58,9 +48,9 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=$PROJECT_DIR
-Environment=PATH=$HOME/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
 Environment=DOCKER_HOST=unix:///run/user/%U/docker.sock
-ExecStart=$HOME/.npm-global/bin/claude remote-control --name "$PROJECT" --spawn worktree --capacity 8
+ExecStart=/usr/local/bin/claude remote-control --name "$PROJECT" --spawn worktree --capacity 8
 Restart=on-failure
 RestartSec=15
 StandardOutput=journal
@@ -70,18 +60,16 @@ StandardError=journal
 WantedBy=default.target
 UNIT
 
-# 3. Reload + enable + start
 systemctl --user daemon-reload
 systemctl --user enable "$SERVICE_NAME"
 systemctl --user restart "$SERVICE_NAME"
 
-# 4. Verify
 sleep 2
 if systemctl --user is-active --quiet "$SERVICE_NAME"; then
   echo ">>> $SERVICE_NAME is active."
 else
-  echo ">>> WARNING: $SERVICE_NAME failed to become active. Check logs:"
-  echo ">>>   journalctl --user -u $SERVICE_NAME -n 50"
+  echo ">>> $SERVICE_NAME failed to start. Logs:"
+  journalctl --user -u "$SERVICE_NAME" -n 50 --no-pager
   exit 1
 fi
 REMOTE

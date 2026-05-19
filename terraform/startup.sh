@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# =============================================================================
-# VM startup script — runs as root on first boot
-# =============================================================================
-# Installs Node.js + Claude Code under the `claude` user. Idempotent: safe to
-# re-run if the VM is reimaged or you want to re-bootstrap.
-# =============================================================================
+# VM startup script — runs as root on first boot.
+# Idempotent: safe to re-run on reimaged or re-bootstrapped VMs.
 
 set -euo pipefail
 
@@ -14,14 +10,12 @@ exec > >(tee -a "$LOG") 2>&1
 
 echo ">>> [$(date)] Starting Claude VPS bootstrap..."
 
-# ---------------------------------------------------------------------------
-# 1. System packages
-# ---------------------------------------------------------------------------
+# --- System packages ---
+
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq curl gpg
 
-# Add GitHub CLI apt repo so `gh` is installable from the main batch.
 if [[ ! -f /etc/apt/sources.list.d/github-cli.list ]]; then
   curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
     | gpg --dearmor -o /usr/share/keyrings/githubcli-archive-keyring.gpg
@@ -33,9 +27,9 @@ fi
 
 apt-get install -y -qq git tmux htop jq ripgrep build-essential fail2ban gh lsof
 
-# ---------------------------------------------------------------------------
-# 2. Swap (2 GB) — e2-medium has 4 GB RAM; npm + Claude Code can spike
-# ---------------------------------------------------------------------------
+# --- Swap (2 GB) ---
+# Provides headroom during npm installs and build spikes.
+
 if [[ ! -f /swapfile ]]; then
   fallocate -l 2G /swapfile
   chmod 600 /swapfile
@@ -44,32 +38,26 @@ if [[ ! -f /swapfile ]]; then
   echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
 
-# ---------------------------------------------------------------------------
-# 3. Node.js 20.x (system-wide so all users can use it)
-# ---------------------------------------------------------------------------
+# --- Node.js 20.x ---
+
 if ! command -v node >/dev/null || [[ "$(node --version)" != v20* ]]; then
   echo ">>> Installing Node.js 20.x..."
   curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null
   apt-get install -y -qq nodejs
 fi
 
-# ---------------------------------------------------------------------------
-# 3.5. Install claude/vercel/supabase to /usr/local (system prefix) so they
-# are available to every user on the VM regardless of home-directory permissions.
-# --userconfig /dev/null prevents any per-user .npmrc from overriding the prefix.
-# ---------------------------------------------------------------------------
+# --- CLI tools (system-wide) ---
+# Install to /usr/local so all users on the VM (including those who connect
+# via GCP Console SSH as their Google identity) have them in PATH.
+# --userconfig /dev/null ensures no per-user .npmrc overrides the prefix.
+
 npm --userconfig /dev/null install -g --prefix /usr/local \
   @anthropic-ai/claude-code vercel supabase
 
-# ---------------------------------------------------------------------------
-# 4. Docker (rootless) + docker compose v2
-# ---------------------------------------------------------------------------
-# Rootless mode: the docker daemon runs as the `claude` user inside a user
-# namespace. Containers see UID 0 internally, but on the host they map to the
-# claude user. An escape to "root inside container" no longer means root on
-# the host, so agents that break out of compose sandboxes stay contained.
-# The per-user installer (`dockerd-rootless-setuptool.sh install`) runs inside
-# the section-7 heredoc, since it needs the claude user's systemd.
+# --- Docker (rootless) ---
+# The daemon runs inside the claude user's namespace. A container breakout
+# reaches the claude user on the host, not root.
+
 if ! command -v dockerd >/dev/null; then
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
@@ -84,32 +72,23 @@ if ! command -v dockerd >/dev/null; then
     uidmap dbus-user-session slirp4netns fuse-overlayfs
 fi
 
-# Disable the system-wide rootful daemon. We're running rootless per-user.
+# Use rootless per-user daemon; disable the system-wide one.
 systemctl disable --now docker.service docker.socket 2>/dev/null || true
 
-# Shim so legacy `docker-compose` (hyphenated) still resolves to v2.
+# Compatibility shim: docker-compose (hyphenated) → docker compose v2.
 if [[ ! -f /usr/local/bin/docker-compose ]]; then
-  cat > /usr/local/bin/docker-compose <<'COMPOSE'
-#!/bin/sh
-exec docker compose "$@"
-COMPOSE
+  printf '#!/bin/sh\nexec docker compose "$@"\n' > /usr/local/bin/docker-compose
   chmod +x /usr/local/bin/docker-compose
 fi
 
-# ---------------------------------------------------------------------------
-# 5. SSH hardening + fail2ban
-# ---------------------------------------------------------------------------
-# Ubuntu cloud images default to PasswordAuthentication=no, but make it explicit
-# so any future config drift can't quietly re-enable password logins.
+# --- SSH hardening + fail2ban ---
+
 sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
 sed -i 's/^#*PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
 sed -i 's/^#*ChallengeResponseAuthentication.*/ChallengeResponseAuthentication no/' /etc/ssh/sshd_config
 sed -i 's/^#*KbdInteractiveAuthentication.*/KbdInteractiveAuthentication no/' /etc/ssh/sshd_config
 systemctl reload ssh || systemctl reload sshd || true
 
-# fail2ban: ban IPs that brute-force sshd. Belt-and-suspenders alongside the
-# IAP-only firewall — if the firewall is ever loosened, this is the second
-# layer that catches credential stuffing.
 mkdir -p /etc/fail2ban/jail.d
 cat > /etc/fail2ban/jail.d/sshd.local <<'JAIL'
 [sshd]
@@ -121,20 +100,16 @@ bantime  = 1h
 JAIL
 systemctl enable --now fail2ban
 
-# ---------------------------------------------------------------------------
-# 5.5. /usr/local/bin/refresh-cli-tokens — pulls all secrets from GCP Secret
-# Manager and lays them down on disk. Used at bootstrap AND any time the user
-# uploads a new secret version (no reboot needed).
-# ---------------------------------------------------------------------------
+# --- refresh-cli-tokens script ---
+# Pulls vercel/supabase/github tokens from GCP Secret Manager into
+# ~/.config/claude-vps/tokens.env. Run at bootstrap and after uploading
+# a new secret version — workers pick up changes on their next Bash call.
+
 cat > /usr/local/bin/refresh-cli-tokens <<'SCRIPT'
 #!/usr/bin/env bash
-# Re-fetch CLI tokens from GCP Secret Manager and write them to tokens.env.
-# Runs as the invoking user (uses $HOME). Idempotent. Workers pick up new
-# values via .bashrc on the next Bash tool call — no restart needed.
 set -euo pipefail
 
 TOKENS_FILE="$HOME/.config/claude-vps/tokens.env"
-
 mkdir -p "$(dirname "$TOKENS_FILE")"
 touch "$TOKENS_FILE"
 chmod 600 "$TOKENS_FILE"
@@ -165,16 +140,12 @@ fetch_to_env github-token          GH_TOKEN
 SCRIPT
 chmod +x /usr/local/bin/refresh-cli-tokens
 
-# ---------------------------------------------------------------------------
-# 6. Enable systemd-linger
-# ---------------------------------------------------------------------------
-# Must happen before the per-user setup so the rootless docker installer can
-# register a systemd --user unit and start the daemon. Linger triggers
-# systemd-logind to start the user's manager and create /run/user/$UID,
-# which is what `systemctl --user` talks to.
+# --- Enable systemd-linger for the claude user ---
+# Required so systemd --user starts on boot and rootless docker can register
+# its unit before anyone logs in.
+
 loginctl enable-linger "$SSH_USER"
 
-# Wait for /run/user/$UID to materialize before we sudo into the user.
 USER_UID=$(id -u "$SSH_USER")
 for _ in $(seq 1 15); do
   [[ -d "/run/user/$USER_UID" ]] && break
@@ -182,10 +153,8 @@ for _ in $(seq 1 15); do
 done
 [[ -d "/run/user/$USER_UID" ]] || echo "WARN: /run/user/$USER_UID not present; rootless docker setup may fail"
 
-# ---------------------------------------------------------------------------
-# 7. Per-user setup for the SSH user
-# ---------------------------------------------------------------------------
-# Run all per-user steps as the SSH user so file ownership is correct.
+# --- Per-user setup (runs as claude) ---
+
 sudo -u "$SSH_USER" -H \
   XDG_RUNTIME_DIR="/run/user/$USER_UID" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$USER_UID/bus" \
@@ -194,13 +163,13 @@ set -euo pipefail
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 
-# npm prefix in home dir (no sudo needed for global installs)
+# User-local npm prefix for any packages this user installs without sudo.
 mkdir -p ~/.npm-global
 npm config set prefix ~/.npm-global
 
-# PATH — add to both .bashrc (interactive shells) and .profile (login shells,
-# including non-interactive SSH commands). .bashrc alone is insufficient because
-# it has an early-return guard for non-interactive sessions.
+# Add to both .bashrc (interactive) and .profile (login shells including
+# non-interactive SSH). .bashrc has an early-return guard for non-interactive
+# sessions so .profile is the reliable path for tools like ssh-vps.sh.
 if ! grep -q 'npm-global/bin' ~/.bashrc; then
   echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.bashrc
 fi
@@ -209,13 +178,8 @@ if ! grep -q 'npm-global/bin' ~/.profile; then
 fi
 export PATH="$HOME/.npm-global/bin:$PATH"
 
-# claude, vercel, and supabase are installed system-wide in section 3.5 —
-# no per-user install needed here.
+mkdir -p ~/projects ~/.config/systemd/user
 
-# Projects directory
-mkdir -p ~/projects
-
-# tmux config — sane defaults for remote sessions
 cat > ~/.tmux.conf <<'TMUX'
 set -g mouse on
 set -g history-limit 50000
@@ -226,40 +190,25 @@ bind-key C-a send-prefix
 set -g status-right '#H | %H:%M'
 TMUX
 
-# systemd user dir for the worker services
-mkdir -p ~/.config/systemd/user
-
-# Rootless docker — registers a systemd --user unit `docker.service` and
-# exposes the daemon socket at /run/user/$UID/docker.sock. Containers will
-# run inside the claude user's namespace.
+# Rootless docker daemon — socket at /run/user/$UID/docker.sock.
 if [[ ! -S "$XDG_RUNTIME_DIR/docker.sock" ]]; then
   echo ">>> Setting up rootless docker..."
   dockerd-rootless-setuptool.sh install
 fi
 
-# DOCKER_HOST must point to the rootless socket for `docker` to find the daemon.
 if ! grep -q 'DOCKER_HOST=' ~/.bashrc; then
   echo 'export DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock' >> ~/.bashrc
 fi
 export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
 
-# Fetch CLI tokens from GCP Secret Manager and persist in ~/.config/claude-vps/tokens.env.
-# The script is installed at /usr/local/bin/refresh-cli-tokens (see root-level
-# section before this heredoc) so it can be re-run any time after the user
-# uploads a new secret version, without re-bootstrapping the VM.
 refresh-cli-tokens || true
 
 if ! grep -q 'tokens.env' ~/.bashrc; then
   echo '[[ -f ~/.config/claude-vps/tokens.env ]] && source ~/.config/claude-vps/tokens.env' >> ~/.bashrc
 fi
 
-# Pre-approve broad tool permissions for all workers. This avoids per-action
-# prompts on the phone, which are tedious over Remote Control. Safety relies
-# on:
-#   - The VM running as a service account with zero project IAM bindings
-#   - The user only running agents in docker-compose-managed sandboxes
-#   - sudo being explicitly denied below
-# Edit ~/.claude/settings.json on the VM to tighten or broaden.
+# Worker permission allowlist — pre-approves common dev tools so phone-side
+# prompts are rare. Edit ~/.claude/settings.json to adjust.
 mkdir -p ~/.claude
 cat > ~/.claude/settings.json <<'SETTINGS'
 {
@@ -363,12 +312,9 @@ SETTINGS
 echo ">>> Per-user setup complete for $(whoami)."
 USEREOF
 
-# ---------------------------------------------------------------------------
-# 8. Disable any ANTHROPIC_API_KEY at the system level
-# ---------------------------------------------------------------------------
-# Remote Control refuses to start if this is set. Belt-and-suspenders: ensure
-# nothing in /etc/environment or system profile sets it.
+# --- Strip ANTHROPIC_API_KEY from system environment ---
+# Remote Control uses OAuth. An API key in the environment prevents it from starting.
 sed -i '/^ANTHROPIC_API_KEY=/d' /etc/environment 2>/dev/null || true
 
 echo ">>> [$(date)] Bootstrap complete."
-echo ">>> Next: ssh in as $SSH_USER and run \`claude\` once to authenticate via /login."
+echo ">>> Next: SSH into the VM and run 'claude /login' to authenticate with claude.ai."
