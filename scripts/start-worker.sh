@@ -35,6 +35,12 @@ UNIT_PATH="$HOME/.config/systemd/user/$SERVICE_NAME.service"
 
 mkdir -p "$HOME/projects" "$HOME/.config/systemd/user"
 
+# Source CLI tokens and configure gh as git credential helper so HTTPS
+# clones work without a separate SSH key on the VM.
+# shellcheck source=/dev/null
+source "$HOME/.config/claude-vps/tokens.env" 2>/dev/null || true
+gh auth setup-git 2>/dev/null || true
+
 # 1. Clone or create project directory
 if [[ ! -d "$PROJECT_DIR" ]]; then
   if [[ -n "$REPO_URL" ]]; then
