@@ -326,7 +326,8 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(chmod:*)",
       "Bash(base64:*)",
       "Bash(rmdir:*)",
-      "Bash(disown:*)"
+      "Bash(disown:*)",
+      "Bash(export:*)"
     ],
     "deny": [
       "Bash(sudo:*)",
