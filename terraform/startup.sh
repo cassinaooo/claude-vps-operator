@@ -190,9 +190,14 @@ export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 mkdir -p ~/.npm-global
 npm config set prefix ~/.npm-global
 
-# PATH
+# PATH — add to both .bashrc (interactive shells) and .profile (login shells,
+# including non-interactive SSH commands). .bashrc alone is insufficient because
+# it has an early-return guard for non-interactive sessions.
 if ! grep -q 'npm-global/bin' ~/.bashrc; then
   echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.bashrc
+fi
+if ! grep -q 'npm-global/bin' ~/.profile; then
+  echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.profile
 fi
 export PATH="$HOME/.npm-global/bin:$PATH"
 
