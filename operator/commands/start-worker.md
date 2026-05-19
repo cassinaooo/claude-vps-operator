@@ -11,6 +11,9 @@ Steps:
 1. If a repo URL was provided, clone it into `~/projects/<project-name>` on the VPS (skip if dir exists).
 2. If no repo URL and `~/projects/<project-name>` doesn't exist, ask the user whether to create an empty directory or abort.
 3. Run `../scripts/start-worker.sh <project-name>` to install and enable the systemd unit.
+   The script handles two one-time prompts automatically via tmux:
+   - Workspace trust dialog (Enter to accept, pre-selected)
+   - "Enable Remote Control?" (y to accept)
 4. Confirm the service is active: `ssh claude-vps "systemctl --user is-active claude-worker-<project-name>"`.
 5. Report the session name the user should look for in claude.ai/code (it will be the project name).
 

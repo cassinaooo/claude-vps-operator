@@ -158,6 +158,42 @@ to do project work. Examples:
 - *"Tail logs for `<project>`"* → recent journalctl for that worker
 - *"Refresh credentials on the VPS"* → pulls latest secret versions, no restart needed
 
+## Maintenance
+
+**Rotate a CLI token** (vercel/supabase/github):
+```bash
+printf '%s' "$NEW_PAT" | gcloud secrets versions add <secret-name> --data-file=- --project=reader-app-496702
+```
+Then ask the Operator: *"refresh credentials on the VPS"*.
+
+**Renew Claude.ai OAuth** (when workers report auth errors):
+```bash
+# From GCP Console SSH on the VM:
+sudo su - claude
+claude
+# /login
+# exit
+exit
+```
+
+**Destroy and recreate the VM** (e.g. to test infra changes):
+```bash
+cd terraform
+terraform destroy   # type "yes" when prompted
+terraform apply
+# Clear the stale SSH host key:
+ssh-keygen -f ~/.ssh/known_hosts -R claude-code-vps
+# Re-upload secrets (destroy wipes Secret Manager values):
+printf '%s' "$PAT" | gcloud secrets versions add vercel-token --data-file=-
+printf '%s' "$PAT" | gcloud secrets versions add supabase-access-token --data-file=-
+printf '%s' "$PAT" | gcloud secrets versions add github-token --data-file=-
+# Re-login as claude (see step 8 above)
+```
+
+**Start a worker on a fresh VM:** `start-worker.sh` handles the two one-time
+Claude Code prompts automatically (workspace trust + "Enable Remote Control?")
+using a tmux session. No manual intervention needed.
+
 ## How things fit together
 
 - **`ANTHROPIC_API_KEY` on the VPS** — Remote Control uses OAuth (not an API key).
