@@ -1,0 +1,320 @@
+#!/usr/bin/env bash
+# VM startup script — runs as root on first boot.
+# Idempotent: safe to re-run on reimaged or re-bootstrapped VMs.
+
+set -euo pipefail
+
+SSH_USER="claude"
+LOG=/var/log/claude-startup.log
+exec > >(tee -a "$LOG") 2>&1
+
+echo ">>> [$(date)] Starting Claude VPS bootstrap..."
+
+# --- System packages ---
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq curl gpg
+
+if [[ ! -f /etc/apt/sources.list.d/github-cli.list ]]; then
+  curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+    | gpg --dearmor -o /usr/share/keyrings/githubcli-archive-keyring.gpg
+  chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+    > /etc/apt/sources.list.d/github-cli.list
+  apt-get update -qq
+fi
+
+apt-get install -y -qq git tmux htop jq ripgrep build-essential fail2ban gh lsof
+
+# --- Swap (2 GB) ---
+# Provides headroom during npm installs and build spikes.
+
+if [[ ! -f /swapfile ]]; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+# --- Node.js 20.x ---
+
+if ! command -v node >/dev/null || [[ "$(node --version)" != v20* ]]; then
+  echo ">>> Installing Node.js 20.x..."
+  curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null
+  apt-get install -y -qq nodejs
+fi
+
+# --- CLI tools (system-wide) ---
+# Install to /usr/local so all users on the VM (including those who connect
+# via GCP Console SSH as their Google identity) have them in PATH.
+# --userconfig /dev/null ensures no per-user .npmrc overrides the prefix.
+
+npm --userconfig /dev/null install -g --prefix /usr/local \
+  @anthropic-ai/claude-code vercel supabase
+
+# --- Docker (rootless) ---
+# The daemon runs inside the claude user's namespace. A container breakout
+# reaches the claude user on the host, not root.
+
+if ! command -v dockerd >/dev/null; then
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+    | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+  chmod a+r /etc/apt/keyrings/docker.gpg
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
+    > /etc/apt/sources.list.d/docker.list
+  apt-get update -qq
+  apt-get install -y -qq \
+    docker-ce docker-ce-cli containerd.io \
+    docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras \
+    uidmap dbus-user-session slirp4netns fuse-overlayfs
+fi
+
+# Use rootless per-user daemon; disable the system-wide one.
+systemctl disable --now docker.service docker.socket 2>/dev/null || true
+
+# Compatibility shim: docker-compose (hyphenated) → docker compose v2.
+if [[ ! -f /usr/local/bin/docker-compose ]]; then
+  printf '#!/bin/sh\nexec docker compose "$@"\n' > /usr/local/bin/docker-compose
+  chmod +x /usr/local/bin/docker-compose
+fi
+
+# --- SSH hardening + fail2ban ---
+
+sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
+sed -i 's/^#*PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
+sed -i 's/^#*ChallengeResponseAuthentication.*/ChallengeResponseAuthentication no/' /etc/ssh/sshd_config
+sed -i 's/^#*KbdInteractiveAuthentication.*/KbdInteractiveAuthentication no/' /etc/ssh/sshd_config
+systemctl reload ssh || systemctl reload sshd || true
+
+mkdir -p /etc/fail2ban/jail.d
+cat > /etc/fail2ban/jail.d/sshd.local <<'JAIL'
+[sshd]
+enabled  = true
+port     = ssh
+maxretry = 5
+findtime = 10m
+bantime  = 1h
+JAIL
+systemctl enable --now fail2ban
+
+# --- refresh-cli-tokens script ---
+# Pulls vercel/supabase/github tokens from GCP Secret Manager into
+# ~/.config/claude-vps/tokens.env. Run at bootstrap and after uploading
+# a new secret version — workers pick up changes on their next Bash call.
+
+cat > /usr/local/bin/refresh-cli-tokens <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+
+TOKENS_FILE="$HOME/.config/claude-vps/tokens.env"
+mkdir -p "$(dirname "$TOKENS_FILE")"
+touch "$TOKENS_FILE"
+chmod 600 "$TOKENS_FILE"
+
+PROJECT_ID=$(curl -sH "Metadata-Flavor: Google" \
+  http://metadata.google.internal/computeMetadata/v1/project/project-id)
+SA_TOKEN=$(curl -sH "Metadata-Flavor: Google" \
+  http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token \
+  | jq -r .access_token)
+
+fetch_to_env() {
+  local secret="$1" env_var="$2" value
+  value=$(curl -sf -H "Authorization: Bearer $SA_TOKEN" \
+    "https://secretmanager.googleapis.com/v1/projects/$PROJECT_ID/secrets/$secret/versions/latest:access" \
+    2>/dev/null | jq -r '.payload.data // empty' | base64 -d 2>/dev/null || true)
+  if [[ -n "$value" ]]; then
+    sed -i "/^export $env_var=/d" "$TOKENS_FILE"
+    printf 'export %s=%q\n' "$env_var" "$value" >> "$TOKENS_FILE"
+    echo ">>> Loaded $env_var"
+  else
+    echo ">>> $secret: no version, skipped"
+  fi
+}
+
+fetch_to_env vercel-token          VERCEL_TOKEN
+fetch_to_env supabase-access-token SUPABASE_ACCESS_TOKEN
+fetch_to_env github-token          GH_TOKEN
+SCRIPT
+chmod +x /usr/local/bin/refresh-cli-tokens
+
+# --- Enable systemd-linger for the claude user ---
+# Required so systemd --user starts on boot and rootless docker can register
+# its unit before anyone logs in.
+
+loginctl enable-linger "$SSH_USER"
+
+USER_UID=$(id -u "$SSH_USER")
+for _ in $(seq 1 15); do
+  [[ -d "/run/user/$USER_UID" ]] && break
+  sleep 1
+done
+[[ -d "/run/user/$USER_UID" ]] || echo "WARN: /run/user/$USER_UID not present; rootless docker setup may fail"
+
+# --- Per-user setup (runs as claude) ---
+
+sudo -u "$SSH_USER" -H \
+  XDG_RUNTIME_DIR="/run/user/$USER_UID" \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$USER_UID/bus" \
+  bash <<'USEREOF'
+set -euo pipefail
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+
+# User-local npm prefix for any packages this user installs without sudo.
+mkdir -p ~/.npm-global
+npm config set prefix ~/.npm-global
+
+# Add to both .bashrc (interactive) and .profile (login shells including
+# non-interactive SSH). .bashrc has an early-return guard for non-interactive
+# sessions so .profile is the reliable path for tools like ssh-vps.sh.
+if ! grep -q 'npm-global/bin' ~/.bashrc; then
+  echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.bashrc
+fi
+if ! grep -q 'npm-global/bin' ~/.profile; then
+  echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.profile
+fi
+export PATH="$HOME/.npm-global/bin:$PATH"
+
+mkdir -p ~/projects ~/.config/systemd/user
+
+cat > ~/.tmux.conf <<'TMUX'
+set -g mouse on
+set -g history-limit 50000
+set -g default-terminal "screen-256color"
+unbind C-b
+set-option -g prefix C-a
+bind-key C-a send-prefix
+set -g status-right '#H | %H:%M'
+TMUX
+
+# Rootless docker daemon — socket at /run/user/$UID/docker.sock.
+if [[ ! -S "$XDG_RUNTIME_DIR/docker.sock" ]]; then
+  echo ">>> Setting up rootless docker..."
+  dockerd-rootless-setuptool.sh install
+fi
+
+if ! grep -q 'DOCKER_HOST=' ~/.bashrc; then
+  echo 'export DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock' >> ~/.bashrc
+fi
+export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
+
+refresh-cli-tokens || true
+
+if ! grep -q 'tokens.env' ~/.bashrc; then
+  echo '[[ -f ~/.config/claude-vps/tokens.env ]] && source ~/.config/claude-vps/tokens.env' >> ~/.bashrc
+fi
+
+# Worker permission allowlist — pre-approves common dev tools so phone-side
+# prompts are rare. Edit ~/.claude/settings.json to adjust.
+mkdir -p ~/.claude
+cat > ~/.claude/settings.json <<'SETTINGS'
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Write",
+      "Edit",
+      "MultiEdit",
+      "NotebookEdit",
+      "Glob",
+      "Grep",
+      "TodoWrite",
+      "WebFetch",
+      "WebSearch",
+      "Bash(git:*)",
+      "Bash(gh:*)",
+      "Bash(docker:*)",
+      "Bash(docker compose:*)",
+      "Bash(docker-compose:*)",
+      "Bash(npm:*)",
+      "Bash(npx:*)",
+      "Bash(node:*)",
+      "Bash(yarn:*)",
+      "Bash(pnpm:*)",
+      "Bash(python:*)",
+      "Bash(python3:*)",
+      "Bash(pip:*)",
+      "Bash(pip3:*)",
+      "Bash(uv:*)",
+      "Bash(make:*)",
+      "Bash(cargo:*)",
+      "Bash(go:*)",
+      "Bash(curl:*)",
+      "Bash(wget:*)",
+      "Bash(ls:*)",
+      "Bash(cat:*)",
+      "Bash(head:*)",
+      "Bash(tail:*)",
+      "Bash(grep:*)",
+      "Bash(rg:*)",
+      "Bash(find:*)",
+      "Bash(echo:*)",
+      "Bash(printf:*)",
+      "Bash(pwd)",
+      "Bash(which:*)",
+      "Bash(env)",
+      "Bash(printenv:*)",
+      "Bash(mkdir:*)",
+      "Bash(touch:*)",
+      "Bash(cp:*)",
+      "Bash(mv:*)",
+      "Bash(rm:*)",
+      "Bash(tar:*)",
+      "Bash(zip:*)",
+      "Bash(unzip:*)",
+      "Bash(jq:*)",
+      "Bash(sed:*)",
+      "Bash(awk:*)",
+      "Bash(diff:*)",
+      "Bash(sort:*)",
+      "Bash(uniq:*)",
+      "Bash(wc:*)",
+      "Bash(cut:*)",
+      "Bash(tr:*)",
+      "Bash(xargs:*)",
+      "Bash(tee:*)",
+      "Bash(stat:*)",
+      "Bash(file:*)",
+      "Bash(realpath:*)",
+      "Bash(readlink:*)",
+      "Bash(df:*)",
+      "Bash(du:*)",
+      "Bash(free:*)",
+      "Bash(uname:*)",
+      "Bash(whoami)",
+      "Bash(id:*)",
+      "Bash(hostname:*)",
+      "Bash(uptime)",
+      "Bash(date:*)",
+      "Bash(ps:*)",
+      "Bash(kill:*)",
+      "Bash(pkill:*)",
+      "Bash(ss:*)",
+      "Bash(lsof:*)",
+      "Bash(nohup:*)",
+      "Bash(vercel:*)",
+      "Bash(supabase:*)"
+    ],
+    "deny": [
+      "Bash(sudo:*)",
+      "Bash(su:*)",
+      "Bash(systemctl:*)",
+      "Bash(shutdown:*)",
+      "Bash(reboot:*)"
+    ]
+  }
+}
+SETTINGS
+
+echo ">>> Per-user setup complete for $(whoami)."
+USEREOF
+
+# --- Strip ANTHROPIC_API_KEY from system environment ---
+# Remote Control uses OAuth. An API key in the environment prevents it from starting.
+sed -i '/^ANTHROPIC_API_KEY=/d' /etc/environment 2>/dev/null || true
+
+echo ">>> [$(date)] Bootstrap complete."
+echo ">>> Next: SSH into the VM and run 'claude /login' to authenticate with claude.ai."

@@ -1,0 +1,14 @@
+# Copy to backend.hcl and fill in your bucket. backend.hcl is gitignored.
+#
+# Then run:
+#   terraform init -backend-config=backend.hcl
+#
+# The bucket must already exist. Create it with:
+#   gcloud storage buckets create gs://YOUR-BUCKET-NAME \
+#     --project=YOUR_PROJECT_ID \
+#     --location=us-central1 \
+#     --uniform-bucket-level-access
+#   gcloud storage buckets update gs://YOUR-BUCKET-NAME --versioning
+
+bucket = "your-project-id-tfstate"
+prefix = "claude-vps"
