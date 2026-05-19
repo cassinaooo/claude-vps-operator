@@ -24,15 +24,15 @@ variable "instance_name" {
 }
 
 variable "machine_type" {
-  description = "GCP machine type. e2-medium is enough for most Claude Code work."
+  description = "GCP machine type. e2-standard-2 (8 GB) fits Claude worker + Docker stack comfortably."
   type        = string
-  default     = "e2-medium"
+  default     = "e2-standard-2"
 }
 
 variable "disk_size_gb" {
-  description = "Boot disk size in GB"
+  description = "Boot disk size in GB. 40 GB gives comfortable headroom for Docker image layer cache."
   type        = number
-  default     = 20
+  default     = 40
 }
 
 variable "ssh_user" {
