@@ -20,6 +20,11 @@ provider "google" {
 }
 
 # Enable the IAP API so we can use it for SSH tunneling.
+resource "google_project_service" "aiplatform" {
+  service            = "aiplatform.googleapis.com"
+  disable_on_destroy = false
+}
+
 resource "google_project_service" "iap" {
   service            = "iap.googleapis.com"
   disable_on_destroy = false
@@ -82,6 +87,15 @@ resource "google_secret_manager_secret_iam_member" "vm_access" {
 resource "google_service_account" "claude_vps" {
   account_id   = "claude-vps"
   display_name = "Claude VPS — minimal-perms SA"
+}
+
+# Vertex AI — workers can call Gemini models via the aiplatform REST API.
+# The token is obtained from the metadata server: gcloud auth print-access-token
+resource "google_project_iam_member" "vps_aiplatform_user" {
+  project = var.project_id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${google_service_account.claude_vps.email}"
+  depends_on = [google_project_service.aiplatform]
 }
 
 # Transfer area bucket — workers upload files and generate short-lived signed
