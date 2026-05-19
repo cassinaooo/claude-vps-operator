@@ -96,6 +96,11 @@ skipped. Workers pick up new values on their next Bash call — no restart neede
   API key. Flag it to the user if you ever see it set in the environment.
 - **Warn the user** before they start Ultraplan — it will disconnect their
   Remote Control session.
+- **Worker permissions** live in `~/.claude/settings.json` on the VM (written
+  by the startup script). Two lists: `allow` (no prompt) covers routine
+  build/test/debug/GCS work; `deny` (always prompts) covers irreversible ops —
+  force-pushes, hard resets, GCS deletions, IAM writes, npm installs. Edit
+  the file directly to adjust without reprovisioning the VM.
 
 ## Style
 
