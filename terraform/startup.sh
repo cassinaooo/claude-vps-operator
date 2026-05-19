@@ -120,9 +120,14 @@ cat > /usr/local/bin/refresh-cli-tokens <<'SCRIPT'
 set -euo pipefail
 
 TOKENS_FILE="$HOME/.config/claude-vps/tokens.env"
+# Systemd-compatible version of the same file (KEY=value, no export keyword).
+# Loaded by worker units via EnvironmentFile= so tokens are in the process
+# environment without needing to source anything.
+TOKENS_FILE_SYSTEMD="$HOME/.config/claude-vps/tokens.systemd.env"
+
 mkdir -p "$(dirname "$TOKENS_FILE")"
-touch "$TOKENS_FILE"
-chmod 600 "$TOKENS_FILE"
+touch "$TOKENS_FILE" "$TOKENS_FILE_SYSTEMD"
+chmod 600 "$TOKENS_FILE" "$TOKENS_FILE_SYSTEMD"
 
 PROJECT_ID=$(curl -sH "Metadata-Flavor: Google" \
   http://metadata.google.internal/computeMetadata/v1/project/project-id)
@@ -137,7 +142,9 @@ fetch_to_env() {
     2>/dev/null | jq -r '.payload.data // empty' | base64 -d 2>/dev/null || true)
   if [[ -n "$value" ]]; then
     sed -i "/^export $env_var=/d" "$TOKENS_FILE"
+    sed -i "/^$env_var=/d" "$TOKENS_FILE_SYSTEMD"
     printf 'export %s=%q\n' "$env_var" "$value" >> "$TOKENS_FILE"
+    printf '%s=%s\n' "$env_var" "$value" >> "$TOKENS_FILE_SYSTEMD"
     echo ">>> Loaded $env_var"
   else
     echo ">>> $secret: no version, skipped"
