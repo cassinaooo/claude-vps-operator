@@ -70,13 +70,16 @@ tmux kill-session -t "trust-$PROJECT" 2>/dev/null || true
 echo ">>> Workspace trust done."
 
 # 3. Accept the "Enable Remote Control?" prompt (one-time per installation).
-# Stored in ~/.claude/ so subsequent systemd restarts skip it. If already
-# accepted, remote-control starts immediately; tmux kill-session stops that
-# instance cleanly and systemd will bring it up as the managed unit.
+# remote-control may show a trust dialog before the RC prompt on a fresh
+# directory, so we send Enter first (accepts trust, harmless if not shown)
+# then 'y' (enables Remote Control). Stored in ~/.claude/ so systemd
+# restarts skip both prompts automatically.
 echo ">>> Enabling Remote Control..."
 tmux new-session -d -s "rc-accept-$PROJECT" -x 200 -y 50 2>/dev/null || true
 tmux send-keys -t "rc-accept-$PROJECT" "cd '$PROJECT_DIR' && claude remote-control --name '$PROJECT' --spawn worktree --capacity 8" Enter
 sleep 10
+tmux send-keys -t "rc-accept-$PROJECT" "" Enter
+sleep 3
 tmux send-keys -t "rc-accept-$PROJECT" "y" Enter
 sleep 5
 tmux kill-session -t "rc-accept-$PROJECT" 2>/dev/null || true
