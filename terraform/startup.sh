@@ -371,6 +371,19 @@ echo ">>> Per-user setup complete for $(whoami)."
 USEREOF
 
 # ---------------------------------------------------------------------------
+# 7.5. Symlink user-installed binaries into /usr/local/bin so every user
+# on the VM (including those who log in via GCP Console SSH as their Google
+# identity) can run claude, vercel, supabase, etc. without PATH surgery.
+# ---------------------------------------------------------------------------
+for bin in claude vercel supabase; do
+  src="/home/${SSH_USER}/.npm-global/bin/${bin}"
+  if [[ -f "$src" ]]; then
+    ln -sf "$src" "/usr/local/bin/${bin}"
+    echo ">>> Symlinked $bin -> /usr/local/bin/$bin"
+  fi
+done
+
+# ---------------------------------------------------------------------------
 # 8. Disable any ANTHROPIC_API_KEY at the system level
 # ---------------------------------------------------------------------------
 # Remote Control refuses to start if this is set. Belt-and-suspenders: ensure
