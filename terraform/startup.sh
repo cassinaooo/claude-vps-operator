@@ -242,6 +242,7 @@ fi
 mkdir -p ~/.claude
 cat > ~/.claude/settings.json <<'SETTINGS'
 {
+  "hasCompletedOnboarding": true,
   "permissions": {
     "allow": [
       "Read",
@@ -369,10 +370,10 @@ if [[ -n "$PROJECT_ID" ]] && gcloud storage ls "$BACKUP" >/dev/null 2>&1; then
   gcloud storage cp "$BACKUP" /tmp/vm-state-latest.tar.gz
   tar xzf /tmp/vm-state-latest.tar.gz -C "$HOME" 2>/dev/null || true
   rm -f /tmp/vm-state-latest.tar.gz
-  chmod 600 ~/.claude/.credentials.json ~/.ssh/id_ed25519 2>/dev/null || true
-  echo ">>> VM state restored — /login should not be required."
+  chmod 600 ~/.ssh/id_ed25519 2>/dev/null || true
+  echo ">>> VM state restored (project memory + SSH key). Manual /login still required."
 else
-  echo ">>> No backup found — manual /login required after boot."
+  echo ">>> No backup found. Manual /login required after boot."
 fi
 
 echo ">>> Per-user setup complete for $(whoami)."

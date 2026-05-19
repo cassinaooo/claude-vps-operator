@@ -2,9 +2,12 @@
 # Snapshot critical VM state to GCS so a recreated VM can restore it at boot.
 #
 # Backs up:
-#   ~/.claude/.credentials.json  — OAuth token (eliminates /login on restore)
-#   ~/.claude/projects/          — project memory files
-#   ~/.ssh/id_ed25519{,.pub}     — GitHub SSH key
+#   ~/.claude/projects/      — project memory files (most valuable)
+#   ~/.ssh/id_ed25519{,.pub} — GitHub SSH key
+#
+# Note: ~/.claude/.credentials.json (OAuth token) is NOT backed up — the token
+# is device/session-bound and is rejected by claude.ai on a new VM. Manual
+# /login is still required after recreating the VM.
 #
 # Skips cache, plugins, sessions, history — all large and easily regenerated.
 set -euo pipefail
@@ -18,7 +21,6 @@ echo ">>> Creating backup archive..."
 tar czf "$ARCHIVE" \
   -C "$HOME" \
   --ignore-failed-read \
-  .claude/.credentials.json \
   .claude/projects \
   .ssh/id_ed25519 \
   .ssh/id_ed25519.pub \
