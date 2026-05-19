@@ -18,6 +18,11 @@ output "gcloud_stop_command" {
   value       = "gcloud compute instances stop ${var.instance_name} --zone=${var.zone} --project=${var.project_id}"
 }
 
+output "backup_bucket" {
+  description = "GCS bucket for VM state backups. Run scripts/backup-vm-state.sh to snapshot; startup.sh restores automatically on fresh VMs."
+  value       = "gs://${google_storage_bucket.backups.name}"
+}
+
 output "transfer_bucket" {
   description = "GCS bucket workers use to stage files. Generate signed URLs with: gcloud storage sign-url gs://<bucket>/<object> --duration=1h --region=us-central1"
   value       = "gs://${google_storage_bucket.transfer_area.name}"

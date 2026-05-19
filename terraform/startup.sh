@@ -356,6 +356,25 @@ cat > ~/.claude/settings.json <<'SETTINGS'
 }
 SETTINGS
 
+# --- Restore state from GCS backup ---
+# Runs after all fresh setup so credentials and memory land on top of the
+# clean install. On first boot of a fresh VM this restores the OAuth token
+# (skipping /login) and project memory. Falls back silently if no backup exists.
+PROJECT_ID=$(curl -sH "Metadata-Flavor: Google" \
+  http://metadata.google.internal/computeMetadata/v1/project/project-id 2>/dev/null || true)
+BACKUP="gs://${PROJECT_ID}-vps-backups/vm-state-latest.tar.gz"
+
+if [[ -n "$PROJECT_ID" ]] && gcloud storage ls "$BACKUP" >/dev/null 2>&1; then
+  echo ">>> Restoring VM state from $BACKUP..."
+  gcloud storage cp "$BACKUP" /tmp/vm-state-latest.tar.gz
+  tar xzf /tmp/vm-state-latest.tar.gz -C "$HOME" 2>/dev/null || true
+  rm -f /tmp/vm-state-latest.tar.gz
+  chmod 600 ~/.claude/.credentials.json ~/.ssh/id_ed25519 2>/dev/null || true
+  echo ">>> VM state restored — /login should not be required."
+else
+  echo ">>> No backup found — manual /login required after boot."
+fi
+
 echo ">>> Per-user setup complete for $(whoami)."
 USEREOF
 
