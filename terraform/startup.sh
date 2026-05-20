@@ -363,8 +363,6 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(ss:*)",
       "Bash(lsof:*)",
       "Bash(nohup:*)",
-      "Bash(vercel --prod:*)",
-      "Bash(vercel deploy --prod:*)",
       "Bash(vercel ls:*)",
       "Bash(vercel list:*)",
       "Bash(vercel logs:*)",
@@ -409,8 +407,8 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(gcloud storage rb:*)",
       "Bash(gcloud iam:*)",
       "Bash(git push origin main:*)",
-      "Bash(vercel:*)",
-      "Bash(vercel deploy:*)"
+      "Bash(vercel deploy:*)",
+      "Bash(vercel --prod:*)"
     ]
   }
 }
