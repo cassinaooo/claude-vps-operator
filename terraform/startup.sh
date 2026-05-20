@@ -267,12 +267,13 @@ fi
 #          otherwise match. Covers irreversible or production-mutating ops:
 #            sudo/su/systemctl/shutdown/reboot — privilege escalation / host control
 #            git push --force/-f               — rewrites remote history
+#            git push origin main              — direct push to main (use PRs)
 #            git reset --hard                  — irreversible local discard
 #            git branch -D                     — force branch deletion
 #            gh pr merge                       — merges to main from a remote session
 #            gcloud storage rm/rb              — deletes objects or entire buckets
 #            gcloud iam                        — any IAM mutation
-#            npm install                       — production dependency changes
+#            vercel / vercel deploy            — preview deploys (use --prod explicitly)
 #
 # Edit ~/.claude/settings.json on the VM to adjust without reprovisioning.
 mkdir -p ~/.claude
@@ -362,7 +363,20 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(ss:*)",
       "Bash(lsof:*)",
       "Bash(nohup:*)",
-      "Bash(vercel:*)",
+      "Bash(vercel --prod:*)",
+      "Bash(vercel deploy --prod:*)",
+      "Bash(vercel ls:*)",
+      "Bash(vercel list:*)",
+      "Bash(vercel logs:*)",
+      "Bash(vercel env:*)",
+      "Bash(vercel link:*)",
+      "Bash(vercel projects:*)",
+      "Bash(vercel whoami:*)",
+      "Bash(vercel inspect:*)",
+      "Bash(vercel build:*)",
+      "Bash(vercel pull:*)",
+      "Bash(vercel git:*)",
+      "Bash(vercel domains:*)",
       "Bash(supabase:*)",
       "Bash(gcloud:*)",
       "Bash(gsutil:*)",
@@ -394,7 +408,9 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(gcloud storage rm:*)",
       "Bash(gcloud storage rb:*)",
       "Bash(gcloud iam:*)",
-      "Bash(npm install:*)"
+      "Bash(git push origin main:*)",
+      "Bash(vercel:*)",
+      "Bash(vercel deploy:*)"
     ]
   }
 }
