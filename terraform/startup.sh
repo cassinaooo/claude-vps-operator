@@ -172,6 +172,21 @@ if [[ -n "$key_data" ]]; then
 else
   echo ">>> github-ssh-key: no version, skipped"
 fi
+
+# Claude OAuth credentials — restoring these avoids the manual /login step
+# after each VM recreation. Upload a fresh version after every /login via
+# scripts/upload-claude-credentials.sh on the operator machine.
+creds=$(curl -sf -H "Authorization: Bearer $SA_TOKEN" \
+  "https://secretmanager.googleapis.com/v1/projects/$PROJECT_ID/secrets/claude-credentials/versions/latest:access" \
+  2>/dev/null | jq -r '.payload.data // empty' | base64 -d 2>/dev/null || true)
+if [[ -n "$creds" ]]; then
+  mkdir -p "$HOME/.claude"
+  printf '%s' "$creds" > "$HOME/.claude/.credentials.json"
+  chmod 600 "$HOME/.claude/.credentials.json"
+  echo ">>> Loaded claude-credentials"
+else
+  echo ">>> claude-credentials: no version, skipped"
+fi
 SCRIPT
 chmod +x /usr/local/bin/refresh-cli-tokens
 
@@ -399,9 +414,9 @@ if [[ -n "$PROJECT_ID" ]] && gcloud storage ls "$BACKUP" >/dev/null 2>&1; then
   tar xzf /tmp/vm-state-latest.tar.gz -C "$HOME" 2>/dev/null || true
   rm -f /tmp/vm-state-latest.tar.gz
   chmod 600 ~/.ssh/id_ed25519 2>/dev/null || true
-  echo ">>> VM state restored (project memory + SSH key). Manual /login still required."
+  echo ">>> VM state restored (project memory + SSH key)."
 else
-  echo ">>> No backup found. Manual /login required after boot."
+  echo ">>> No backup found at $BACKUP."
 fi
 
 # check-env.md — health check prompt for workers. Available at ~/check-env.md

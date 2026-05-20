@@ -53,6 +53,7 @@ locals {
     "supabase-access-token",
     "github-token",
     "github-ssh-key",
+    "claude-credentials",
   ])
 }
 
