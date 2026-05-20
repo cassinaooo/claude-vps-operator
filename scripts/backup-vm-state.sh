@@ -18,10 +18,18 @@ BUCKET="gs://${PROJECT_ID}-vps-backups"
 ARCHIVE=/tmp/vm-state-$(date +%Y%m%d-%H%M%S).tar.gz
 
 echo ">>> Creating backup archive..."
+# Only back up project memory/ subdirectories — not session JSONLs or session
+# dirs. Session history causes claude to skip the workspace-trust dialog on
+# fresh VMs, which breaks remote-control (trust is only recorded via the dialog).
+MEMORY_DIRS=()
+for d in "$HOME"/.claude/projects/*/memory; do
+  [[ -d "$d" ]] && MEMORY_DIRS+=("${d#"$HOME/"}")
+done
+
 tar czf "$ARCHIVE" \
   -C "$HOME" \
   --ignore-failed-read \
-  .claude/projects \
+  "${MEMORY_DIRS[@]+"${MEMORY_DIRS[@]}"}" \
   .ssh/id_ed25519 \
   .ssh/id_ed25519.pub \
   2>/dev/null
