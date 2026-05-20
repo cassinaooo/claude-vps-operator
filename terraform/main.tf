@@ -52,6 +52,7 @@ locals {
     "vercel-token",
     "supabase-access-token",
     "github-token",
+    "github-ssh-key",
   ])
 }
 
@@ -62,6 +63,9 @@ resource "google_secret_manager_secret" "vm_secrets" {
     auto {}
   }
   depends_on = [google_project_service.secretmanager]
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 # Per-secret IAM — narrow grants so the VM SA can read only these secrets,

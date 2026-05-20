@@ -67,7 +67,7 @@ URL=$(gcloud storage sign-url gs://<transfer-bucket>/check-env-test.txt \
   --impersonate-service-account="$SA" \
   --format="value(signed_url)" 2>/dev/null)
 curl -s -o /dev/null -w "%{http_code}" "$URL"
-gcloud storage rm gs://<transfer-bucket>/check-env-test.txt
+gsutil rm gs://<transfer-bucket>/check-env-test.txt
 ```
 
 Expected: signed URL returns HTTP 200; object cleaned up.
@@ -87,15 +87,7 @@ curl -sf -X POST \
 
 Expected: prints `pong`.
 
-## 8. Worker services
-
-```bash
-pgrep -af "claude remote-control"
-```
-
-Expected: at least one process running `claude remote-control`.
-
-## 9. Project memory
+## 8. Project memory
 
 ```bash
 ls ~/.claude/projects/
@@ -104,7 +96,7 @@ ls ~/.claude/projects/
 Expected: directories present for each active project (e.g. `-home-claude-projects-reader-app`).
 Report which projects have memory and which are missing.
 
-## 10. Permissions
+## 9. Permissions
 
 ```bash
 python3 -c "
@@ -135,7 +127,6 @@ Report format:
 | GitHub SSH | PASS/FAIL | ... |
 | GCS transfer | PASS/FAIL | ... |
 | Gemini API | PASS/FAIL | ... |
-| Worker services | PASS/FAIL | ... |
 | Project memory | PASS/FAIL | ... |
 | Permissions | PASS/FAIL | ... |
 | **Overall** | **PASS/FAIL** | |
