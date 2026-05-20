@@ -154,6 +154,24 @@ fetch_to_env() {
 fetch_to_env vercel-token          VERCEL_TOKEN
 fetch_to_env supabase-access-token SUPABASE_ACCESS_TOKEN
 fetch_to_env github-token          GH_TOKEN
+
+# SSH key for GitHub — stored as raw PEM in Secret Manager, not a token env var.
+key_data=$(curl -sf -H "Authorization: Bearer $SA_TOKEN" \
+  "https://secretmanager.googleapis.com/v1/projects/$PROJECT_ID/secrets/github-ssh-key/versions/latest:access" \
+  2>/dev/null | jq -r '.payload.data // empty' | base64 -d 2>/dev/null || true)
+if [[ -n "$key_data" ]]; then
+  mkdir -p "$HOME/.ssh"
+  chmod 700 "$HOME/.ssh"
+  printf '%s\n' "$key_data" > "$HOME/.ssh/id_ed25519"
+  chmod 600 "$HOME/.ssh/id_ed25519"
+  ssh-keygen -y -f "$HOME/.ssh/id_ed25519" > "$HOME/.ssh/id_ed25519.pub" 2>/dev/null || true
+  if ! grep -q github.com "$HOME/.ssh/known_hosts" 2>/dev/null; then
+    ssh-keyscan -H github.com >> "$HOME/.ssh/known_hosts" 2>/dev/null || true
+  fi
+  echo ">>> Loaded github-ssh-key"
+else
+  echo ">>> github-ssh-key: no version, skipped"
+fi
 SCRIPT
 chmod +x /usr/local/bin/refresh-cli-tokens
 
@@ -222,6 +240,9 @@ refresh-cli-tokens || true
 
 if ! grep -q 'tokens.env' ~/.bashrc; then
   echo '[[ -f ~/.config/claude-vps/tokens.env ]] && source ~/.config/claude-vps/tokens.env' >> ~/.bashrc
+fi
+if ! grep -q 'tokens.env' ~/.profile; then
+  echo '[[ -f ~/.config/claude-vps/tokens.env ]] && source ~/.config/claude-vps/tokens.env' >> ~/.profile
 fi
 
 # Worker permissions — two-list model:
@@ -340,7 +361,9 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(sh:*)",
       "Bash(openssl:*)",
       "Bash(strings:*)",
-      "Bash(xxd:*)"
+      "Bash(xxd:*)",
+      "Bash(ssh:*)",
+      "Bash(claude:*)"
     ],
     "deny": [
       "Bash(sudo:*)",
@@ -453,7 +476,7 @@ URL=$(gcloud storage sign-url gs://vps-transfer-area/check-env-test.txt \
   --impersonate-service-account="$SA" \
   --format="value(signed_url)" 2>/dev/null)
 curl -s -o /dev/null -w "%{http_code}" "$URL"
-gcloud storage rm gs://vps-transfer-area/check-env-test.txt
+gsutil rm gs://vps-transfer-area/check-env-test.txt
 ```
 
 Expected: signed URL returns HTTP 200; object cleaned up.
@@ -473,15 +496,7 @@ curl -sf -X POST \
 
 Expected: prints `pong`.
 
-## 8. Worker services
-
-```bash
-pgrep -af "claude remote-control"
-```
-
-Expected: at least one process running `claude remote-control`.
-
-## 9. Project memory
+## 8. Project memory
 
 ```bash
 ls ~/.claude/projects/
@@ -490,7 +505,7 @@ ls ~/.claude/projects/
 Expected: directories present for each active project (e.g. `-home-claude-projects-reader-app`).
 Report which projects have memory and which are missing.
 
-## 10. Permissions
+## 9. Permissions
 
 ```bash
 python3 -c "
@@ -521,7 +536,6 @@ Report format:
 | GitHub SSH | PASS/FAIL | ... |
 | GCS transfer | PASS/FAIL | ... |
 | Gemini API | PASS/FAIL | ... |
-| Worker services | PASS/FAIL | ... |
 | Project memory | PASS/FAIL | ... |
 | Permissions | PASS/FAIL | ... |
 | **Overall** | **PASS/FAIL** | |
