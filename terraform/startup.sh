@@ -285,6 +285,7 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Read",
       "Write",
       "Edit",
+      "Skill(*)",
       "MultiEdit",
       "NotebookEdit",
       "Glob",
