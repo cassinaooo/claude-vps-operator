@@ -5,9 +5,9 @@
 #   ~/.claude/projects/      — project memory files (most valuable)
 #   ~/.ssh/id_ed25519{,.pub} — GitHub SSH key
 #
-# Note: ~/.claude/.credentials.json (OAuth token) is NOT backed up — the token
-# is device/session-bound and is rejected by claude.ai on a new VM. Manual
-# /login is still required after recreating the VM.
+# Note: ~/.claude/.credentials.json is NOT in this backup — it is persisted
+# separately via Secret Manager (scripts/upload-claude-credentials.sh) and
+# restored automatically at boot by refresh-cli-tokens.
 #
 # Skips cache, plugins, sessions, history — all large and easily regenerated.
 set -euo pipefail
