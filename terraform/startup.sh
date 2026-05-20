@@ -363,6 +363,8 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(ss:*)",
       "Bash(lsof:*)",
       "Bash(nohup:*)",
+      "Bash(vercel dev:*)",
+      "Bash(vercel cache:*)",
       "Bash(vercel ls:*)",
       "Bash(vercel list:*)",
       "Bash(vercel logs:*)",
@@ -408,7 +410,13 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(gcloud iam:*)",
       "Bash(git push origin main:*)",
       "Bash(vercel deploy:*)",
-      "Bash(vercel --prod:*)"
+      "Bash(vercel --prod:*)",
+      "Bash(vercel promote:*)",
+      "Bash(vercel redeploy:*)",
+      "Bash(vercel rollback:*)",
+      "Bash(vercel rm:*)",
+      "Bash(vercel remove:*)",
+      "Bash(vercel alias:*)"
     ]
   }
 }
