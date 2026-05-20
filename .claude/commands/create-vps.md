@@ -25,7 +25,9 @@ bash /home/cassiano/claude-code-vps-operator/scripts/ssh-vps.sh \
   "bash -l -c 'claude -p \"Reply with the single word: ready\" --output-format text 2>&1'"
 ```
 
-- If the response is "ready" (or any valid reply): credentials restored — no /login needed. Report success.
+- If the response is "ready" (or any valid reply): credentials restored for -p/API mode.
 - If the response contains "Not logged in": tell the user they must SSH in as the claude user and run `/login`, then run `bash scripts/upload-claude-credentials.sh` from the operator to persist the new credentials.
+
+Note: even when credentials are restored, **`/login` is still required before starting workers** (`start-worker.sh`). The restored credentials only cover non-interactive (`-p`) use. Workers need a fresh interactive OAuth session so the workspace trust dialog can appear. Remind the user of this after reporting credential status.
 
 Report the final state clearly.
