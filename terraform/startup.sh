@@ -54,6 +54,12 @@ fi
 npm --userconfig /dev/null install -g --prefix /usr/local \
   @anthropic-ai/claude-code vercel supabase
 
+# Playwright system dependencies — installed globally so workers can run
+# Playwright tests without needing sudo. Workers still run `npx playwright install`
+# per-project to get the browser binaries, but the OS libraries are pre-installed.
+npm --userconfig /dev/null install -g --prefix /usr/local @playwright/test
+playwright install-deps chromium 2>/dev/null || true
+
 # gcloud ships via snap, whose wrapper scripts need snap's runtime environment
 # and don't work inside systemd units with a restricted PATH. Symlink the real
 # binary from the snap package into /usr/local/bin so workers can call it directly.
@@ -395,7 +401,16 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(ssh:*)",
       "Bash(claude:*)",
       "Bash(timeout:*)",
-      "Bash(.claude/skills:*)"
+      "Bash(.claude/skills:*)",
+      "Bash(sleep:*)",
+      "Bash(dpkg:*)",
+      "Bash(ldd:*)",
+      "Bash(xvfb-run:*)",
+      "Bash(npx playwright:*)",
+      "Bash(NODE_ENV=*)",
+      "Bash(BASE_URL=*)",
+      "Bash(DISABLE_AUTH=*)",
+      "Bash(PORT=*)"
     ],
     "deny": [
       "Bash(sudo:*)",
