@@ -393,7 +393,9 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(strings:*)",
       "Bash(xxd:*)",
       "Bash(ssh:*)",
-      "Bash(claude:*)"
+      "Bash(claude:*)",
+      "Bash(timeout:*)",
+      "Bash(.claude/skills:*)"
     ],
     "deny": [
       "Bash(sudo:*)",
