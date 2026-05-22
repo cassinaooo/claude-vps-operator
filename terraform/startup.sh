@@ -370,6 +370,8 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(ss:*)",
       "Bash(lsof:*)",
       "Bash(nohup:*)",
+      "Bash(vercel --version)",
+      "Bash(vercel -v)",
       "Bash(vercel dev:*)",
       "Bash(vercel cache:*)",
       "Bash(vercel ls:*)",
@@ -551,32 +553,85 @@ curl -sf -X POST \
 
 Expected: prints `pong`.
 
-## 8. Project memory
+## 8. Playwright infrastructure
+
+```bash
+dpkg -l libatk1.0-0 libatk-bridge2.0-0 libcups2 libxkbcommon0 libgbm1 2>/dev/null \
+  | awk '/^ii/{print $2, "installed"}' | sort
+playwright --version 2>/dev/null || echo "WARN: playwright not in PATH"
+```
+
+Expected: all 5 OS packages installed; playwright binary responds with a version.
+
+## 9. Project memory
 
 ```bash
 ls ~/.claude/projects/
 ```
 
-Expected: directories present for each active project (e.g. `-home-claude-projects-reader-app`).
-Report which projects have memory and which are missing.
+Expected: directories present for each active project.
+Report which have memory and which are missing.
 
-## 9. Permissions
+## 10. Permissions
 
 ```bash
 python3 -c "
 import json
 s = json.load(open('/home/claude/.claude/settings.json'))
 p = s.get('permissions', {})
-print('Allow entries:', len(p.get('allow', [])))
-print('Deny entries:', len(p.get('deny', [])))
-print('Deny list:')
-for d in p.get('deny', []): print(' ', d)
+allow = p.get('allow', [])
+deny  = p.get('deny',  [])
+print('Allow entries:', len(allow))
+print('Deny entries:', len(deny))
+checks = [
+    ('Skill(*) in allow',               'Skill(*)' in allow),
+    ('Bash(sleep:*) in allow',          'Bash(sleep:*)' in allow),
+    ('Bash(timeout:*) in allow',        'Bash(timeout:*)' in allow),
+    ('Bash(.claude/skills:*) in allow', 'Bash(.claude/skills:*)' in allow),
+    ('Bash(DISABLE_AUTH=*) in allow',   'Bash(DISABLE_AUTH=*)' in allow),
+    ('Bash(NODE_ENV=*) in allow',       'Bash(NODE_ENV=*)' in allow),
+    ('vercel deploy denied',            'Bash(vercel deploy:*)' in deny),
+    ('vercel --prod denied',            'Bash(vercel --prod:*)' in deny),
+    ('vercel promote denied',           'Bash(vercel promote:*)' in deny),
+    ('git push origin main denied',     'Bash(git push origin main:*)' in deny),
+    ('npm install NOT denied',          'Bash(npm install:*)' not in deny),
+]
+for name, ok in checks:
+    print(('  PASS' if ok else '  FAIL') + ': ' + name)
 "
 ```
 
-Expected: allow list has 90+ entries; deny list contains the destructive-op guards
-(\`git push --force\`, \`gcloud storage rm\`, \`gcloud iam\`, etc.).
-Flag any unexpected entries in either list.
+Expected: allow >= 120, deny >= 20, all 11 spot-checks pass.
+
+## 11. Worker skill integrity
+
+Reports SKIP if no workers are cloned yet — not a failure.
+
+```bash
+WORKER=\$(find ~/projects -maxdepth 1 -type d -name 'reader-*' 2>/dev/null | head -1)
+if [[ -z "\$WORKER" ]]; then
+  echo "SKIP: no worker projects cloned yet"
+else
+  echo "Checking skills in: \$WORKER"
+  RWL="\$WORKER/.claude/skills/run-with-logs/scripts/run-with-logs.sh"
+  SS="\$WORKER/.claude/skills/start-supabase/scripts/start-supabase.sh"
+  grep -q 'python3' "\$RWL" 2>/dev/null \
+    && echo "PASS: run-with-logs uses python3 random port" \
+    || echo "FAIL: run-with-logs missing random-port logic"
+  grep -q 'PID_FILE' "\$RWL" 2>/dev/null \
+    && echo "PASS: run-with-logs uses project-scoped PID file" \
+    || echo "FAIL: run-with-logs may use global pkill"
+  test -f "\$SS" \
+    && echo "PASS: start-supabase skill present" \
+    || echo "FAIL: start-supabase skill missing (merge PR #17)"
+  grep -q 'md5' "\$SS" 2>/dev/null \
+    && echo "PASS: start-supabase uses hash-based port isolation" \
+    || echo "FAIL: start-supabase missing hash isolation"
+  grep -q 'assume-unchanged' "\$SS" 2>/dev/null \
+    && echo "PASS: start-supabase marks config.toml assume-unchanged" \
+    || echo "FAIL: start-supabase may leave config.toml dirty"
+fi
+```
 
 ---
 
@@ -591,8 +646,10 @@ Report format:
 | GitHub SSH | PASS/FAIL | ... |
 | GCS transfer | PASS/FAIL | ... |
 | Gemini API | PASS/FAIL | ... |
+| Playwright infra | PASS/FAIL | ... |
 | Project memory | PASS/FAIL | ... |
 | Permissions | PASS/FAIL | ... |
+| Worker skill integrity | PASS/FAIL/SKIP | ... |
 | **Overall** | **PASS/FAIL** | |
 CHECKENV
 
