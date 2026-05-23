@@ -54,6 +54,14 @@ fi
 npm --userconfig /dev/null install -g --prefix /usr/local \
   @anthropic-ai/claude-code vercel supabase
 
+# numpy for gcloud's bundled Python — suppresses the IAP tunnel bandwidth warning.
+# Uses the stable `current` symlink so this survives snap updates without hardcoding
+# a revision number (/snap/google-cloud-cli/current/ always points to the active rev).
+GCPY=/snap/google-cloud-cli/current/platform/bundledpythonunix/bin/python3
+if [[ -x "$GCPY" ]]; then
+  "$GCPY" -m pip install numpy --quiet --break-system-packages 2>/dev/null || true
+fi
+
 # Playwright system dependencies — installed globally so workers can run
 # Playwright tests without needing sudo. Workers still run `npx playwright install`
 # per-project to get the browser binaries, but the OS libraries are pre-installed.
@@ -556,7 +564,7 @@ Expected: prints `pong`.
 ## 8. gcloud IAP tunnel (numpy)
 
 \`\`\`bash
-/usr/lib/google-cloud-sdk/platform/bundledpythonunix/bin/python3 \
+/snap/google-cloud-cli/current/platform/bundledpythonunix/bin/python3 \
   -c "import numpy; print(numpy.__version__)" 2>&1
 \`\`\`
 
