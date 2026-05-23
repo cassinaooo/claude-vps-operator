@@ -207,12 +207,13 @@ else
   echo "PASS: canonical memory has $CANONICAL_COUNT files (survived destroy)"
   ls "$CANONICAL"/*.md 2>/dev/null | xargs -I{} basename {}
 
-  # Check each worker dir was seeded (has at least the canonical files)
+  # Check seeding only for workers with a live project clone (skip orphaned entries)
   UNSEEDED=0
   for d in ~/.claude/projects/-home-claude-projects-reader-*/memory; do
     [[ "$d" == "$CANONICAL" ]] && continue
     [[ -d "$d" ]] || continue
     worker=$(basename "$(dirname "$d")" | sed 's/-home-claude-projects-//')
+    [[ -d ~/projects/"$worker" ]] || { echo "SKIP: $worker has no live clone (orphaned entry)"; continue; }
     count=$(ls "$d"/*.md 2>/dev/null | wc -l)
     if [[ $count -ge $CANONICAL_COUNT ]]; then
       echo "PASS: $worker seeded ($count files)"
@@ -221,7 +222,7 @@ else
       UNSEEDED=$((UNSEEDED + 1))
     fi
   done
-  [[ $UNSEEDED -eq 0 ]] && echo "PASS: all worker memory dirs properly seeded"
+  [[ $UNSEEDED -eq 0 ]] && echo "PASS: all live worker memory dirs properly seeded"
 fi
 ```
 
