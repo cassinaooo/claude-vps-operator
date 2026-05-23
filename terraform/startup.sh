@@ -470,17 +470,14 @@ else
   echo ">>> No backup found at $BACKUP."
 fi
 
-# check-env.md — health check prompt for workers. Available at ~/check-env.md
-# so any worker session can reference it without needing the operator repo.
-cat > ~/check-env.md <<'CHECKENV'
-# Environment Health Check
+# check-env scripts + check-env.md — health check infrastructure for workers.
+# Pre-installed scripts at ~/.check-env/ ensure each check is a single
+# bash invocation that matches Bash(bash:*) without needing per-command
+# permission approvals (which break when agents unwrap multi-line blocks).
+mkdir -p ~/.check-env
 
-Run each check below and report **PASS** or **FAIL** with relevant output.
-Give an overall verdict at the end. Fix nothing — report only.
-
-## 1. CLI tools
-
-```bash
+cat > ~/.check-env/check-1.sh <<'EOFCHECK'
+#!/bin/bash
 claude --version
 vercel --version
 supabase --version
@@ -490,111 +487,67 @@ docker version --format '{{.Server.Version}}'
 node --version
 git --version
 jq --version
-```
+EOFCHECK
 
-Expected: all print a version string without error.
-
-## 2. Authentication
-
-```bash
+cat > ~/.check-env/check-2.sh <<'EOFCHECK'
+#!/bin/bash
 gh auth status
 gcloud auth print-access-token
-```
+EOFCHECK
 
-Expected: gh shows an authenticated account; gcloud prints a token (not an error).
-
-## 3. CLI token environment variables
-
-Check that these are non-empty in the current environment:
-
-```bash
+cat > ~/.check-env/check-3.sh <<'EOFCHECK'
+#!/bin/bash
 echo "GH_TOKEN=${GH_TOKEN:+set}"
 echo "VERCEL_TOKEN=${VERCEL_TOKEN:+set}"
 echo "SUPABASE_ACCESS_TOKEN=${SUPABASE_ACCESS_TOKEN:+set}"
-```
+EOFCHECK
 
-Expected: each prints `set`, not empty.
-
-## 4. Docker (rootless)
-
-```bash
+cat > ~/.check-env/check-4.sh <<'EOFCHECK'
+#!/bin/bash
 docker ps
 docker run --rm hello-world 2>&1 | grep "Hello from Docker"
-```
+EOFCHECK
 
-Expected: `docker ps` exits 0; hello-world prints the greeting.
-
-## 5. GitHub SSH
-
-```bash
+cat > ~/.check-env/check-5.sh <<'EOFCHECK'
+#!/bin/bash
 ssh -T git@github.com 2>&1 || true
-```
+EOFCHECK
 
-Expected: `Hi <username>! You've successfully authenticated...`
-
-## 6. GCS transfer bucket
-
-```bash
+cat > ~/.check-env/check-6.sh <<'EOFCHECK'
+#!/bin/bash
 SA="claude-vps@$(gcloud config get-value project 2>/dev/null).iam.gserviceaccount.com"
 echo "check-env-$(date +%s)" | gcloud storage cp - gs://<transfer-bucket>/check-env-test.txt
-URL=$(gcloud storage sign-url gs://<transfer-bucket>/check-env-test.txt \
-  --duration=5m --region=us-central1 \
-  --impersonate-service-account="$SA" \
-  --format="value(signed_url)" 2>/dev/null)
-curl -s -o /dev/null -w "%{http_code}" "$URL"
+URL=$(gcloud storage sign-url gs://<transfer-bucket>/check-env-test.txt --duration=5m --region=us-central1 --impersonate-service-account="$SA" --format="value(signed_url)" 2>/dev/null)
+curl -s -o /dev/null -w "%{http_code}\n" "$URL"
 gsutil rm gs://<transfer-bucket>/check-env-test.txt
-```
+EOFCHECK
 
-Expected: signed URL returns HTTP 200; object cleaned up.
-
-## 7. Gemini API
-
-```bash
+cat > ~/.check-env/check-7.sh <<'EOFCHECK'
+#!/bin/bash
 TOKEN=$(gcloud auth print-access-token)
 PROJECT=$(gcloud config get-value project 2>/dev/null)
-curl -sf -X POST \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  "https://us-central1-aiplatform.googleapis.com/v1/projects/${PROJECT}/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent" \
-  -d '{"contents":[{"role":"user","parts":[{"text":"Reply with the single word pong"}]}]}' \
-  | jq -r '.candidates[0].content.parts[0].text'
-```
+curl -sf -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" "https://us-central1-aiplatform.googleapis.com/v1/projects/${PROJECT}/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent" -d '{"contents":[{"role":"user","parts":[{"text":"Reply with the single word pong"}]}]}' | jq -r '.candidates[0].content.parts[0].text'
+EOFCHECK
 
-Expected: prints `pong`.
+cat > ~/.check-env/check-8.sh <<'EOFCHECK'
+#!/bin/bash
+/snap/google-cloud-cli/current/platform/bundledpythonunix/bin/python3 -c "import numpy; print(numpy.__version__)" 2>&1
+EOFCHECK
 
-## 8. gcloud IAP tunnel (numpy)
-
-\`\`\`bash
-/snap/google-cloud-cli/current/platform/bundledpythonunix/bin/python3 \
-  -c "import numpy; print(numpy.__version__)" 2>&1
-\`\`\`
-
-Expected: prints a version string. If numpy is missing, every gcloud IAP SSH
-call emits a bandwidth warning to stderr that pollutes command output.
-
-## 9. Playwright infrastructure
-
-```bash
-dpkg -l libatk1.0-0 libatk-bridge2.0-0 libcups2 libxkbcommon0 libgbm1 2>/dev/null \
-  | awk '/^ii/{print $2, "installed"}' | sort
+cat > ~/.check-env/check-9.sh <<'EOFCHECK'
+#!/bin/bash
+dpkg -l libatk1.0-0 libatk-bridge2.0-0 libcups2 libxkbcommon0 libgbm1 2>/dev/null | awk '/^ii/{print $2, "installed"}' | sort
 playwright --version 2>/dev/null || echo "WARN: playwright not in PATH"
-```
+EOFCHECK
 
-Expected: all 5 OS packages installed; playwright binary responds with a version.
-
-## 10. Project memory
-
-```bash
+cat > ~/.check-env/check-10.sh <<'EOFCHECK'
+#!/bin/bash
 ls ~/.claude/projects/
-```
+EOFCHECK
 
-Expected: directories present for each active project.
-Report which have memory and which are missing.
-
-## 11. Permissions
-
-```bash
-python3 -c "
+cat > ~/.check-env/check-11.sh <<'EOFCHECK'
+#!/bin/bash
+python3 <<'PY'
 import json
 s = json.load(open('/home/claude/.claude/settings.json'))
 p = s.get('permissions', {})
@@ -617,99 +570,149 @@ checks = [
 ]
 for name, ok in checks:
     print(('  PASS' if ok else '  FAIL') + ': ' + name)
-"
-```
+PY
+EOFCHECK
 
-Expected: allow >= 120, deny >= 20, all 11 spot-checks pass.
-
-## 12. Worker skill integrity
-
-Reports SKIP if no workers are cloned yet — not a failure.
-
-```bash
-WORKER=\$(find ~/projects -maxdepth 1 -type d -name 'reader-*' 2>/dev/null | head -1)
-if [[ -z "\$WORKER" ]]; then
-  echo "SKIP: no worker projects cloned yet"
+cat > ~/.check-env/check-12.sh <<'EOFCHECK'
+#!/bin/bash
+if [[ -d "$PWD/.claude/skills/run-with-logs" ]]; then
+  WORKER="$PWD"
 else
-  echo "Checking skills in: \$WORKER"
-  RWL="\$WORKER/.claude/skills/run-with-logs/scripts/run-with-logs.sh"
-  SS="\$WORKER/.claude/skills/start-supabase/scripts/start-supabase.sh"
-  grep -q 'python3' "\$RWL" 2>/dev/null \
-    && echo "PASS: run-with-logs uses python3 random port" \
-    || echo "FAIL: run-with-logs missing random-port logic"
-  grep -q 'PID_FILE' "\$RWL" 2>/dev/null \
-    && echo "PASS: run-with-logs uses project-scoped PID file" \
-    || echo "FAIL: run-with-logs may use global pkill"
-  test -f "\$SS" \
-    && echo "PASS: start-supabase skill present" \
-    || echo "FAIL: start-supabase skill missing (merge PR #17)"
-  grep -q 'md5' "\$SS" 2>/dev/null \
-    && echo "PASS: start-supabase uses hash-based port isolation" \
-    || echo "FAIL: start-supabase missing hash isolation"
-  grep -q 'assume-unchanged' "\$SS" 2>/dev/null \
-    && echo "PASS: start-supabase marks config.toml assume-unchanged" \
-    || echo "FAIL: start-supabase may leave config.toml dirty"
+  WORKER=$(find ~/projects -maxdepth 1 -type d -not -path ~/projects 2>/dev/null | \
+    while read d; do [[ -d "$d/.claude/skills/run-with-logs" ]] && echo "$d" && break; done)
 fi
-```
+if [[ -z "$WORKER" ]]; then
+  echo "SKIP: no worker projects with .claude/skills found"
+  exit 0
+fi
+echo "Checking skills in: $WORKER"
+RWL="$WORKER/.claude/skills/run-with-logs/scripts/run-with-logs.sh"
+SS="$WORKER/.claude/skills/start-supabase/scripts/start-supabase.sh"
+grep -q 'python3' "$RWL" 2>/dev/null && echo "PASS: run-with-logs uses python3 random port" || echo "FAIL: run-with-logs missing random-port logic"
+grep -q 'PID_FILE' "$RWL" 2>/dev/null && echo "PASS: run-with-logs uses project-scoped PID file" || echo "FAIL: run-with-logs may use global pkill"
+test -f "$SS" && echo "PASS: start-supabase skill present" || echo "FAIL: start-supabase skill missing"
+grep -q 'md5' "$SS" 2>/dev/null && echo "PASS: start-supabase uses hash-based port isolation" || echo "FAIL: start-supabase missing hash isolation"
+grep -q 'assume-unchanged' "$SS" 2>/dev/null && echo "PASS: start-supabase marks config.toml assume-unchanged" || echo "FAIL: start-supabase may leave config.toml dirty"
+EOFCHECK
 
----
-
-Report format:
-
-| Check | Result | Notes |
-|---|---|---|
-| CLI tools | PASS/FAIL | ... |
-| Authentication | PASS/FAIL | ... |
-| Token env vars | PASS/FAIL | ... |
-| Docker | PASS/FAIL | ... |
-| GitHub SSH | PASS/FAIL | ... |
-| GCS transfer | PASS/FAIL | ... |
-| Gemini API | PASS/FAIL | ... |
-| gcloud IAP numpy | PASS/FAIL | ... |
-| Playwright infra | PASS/FAIL | ... |
-| Project memory | PASS/FAIL | ... |
-| Permissions | PASS/FAIL | ... |
-| Worker skill integrity | PASS/FAIL/SKIP | ... |
-| Memory propagation | PASS/FAIL/SKIP | ... |
-| **Overall** | **PASS/FAIL** | |
-
-## 13. Memory propagation
-
-\`\`\`bash
+cat > ~/.check-env/check-13.sh <<'EOFCHECK'
+#!/bin/bash
 CANONICAL=~/.claude/projects/-home-claude-projects-reader-app/memory
-CANONICAL_COUNT=\$(ls "\$CANONICAL"/*.md 2>/dev/null | wc -l)
-PROJECT_ID=\$(curl -sf -H "Metadata-Flavor: Google" \
-  http://metadata.google.internal/computeMetadata/v1/project/project-id)
-BACKUP_EXISTS=\$(gcloud storage ls "gs://\${PROJECT_ID}-vps-backups/vm-state-latest.tar.gz" \
-  2>/dev/null && echo yes || echo no)
-
-if [[ \$CANONICAL_COUNT -eq 0 ]]; then
-  if [[ "\$BACKUP_EXISTS" == "no" ]]; then
-    echo "SKIP: no GCS backup exists yet — this is the first ever boot"
-  else
-    echo "FAIL: GCS backup exists but canonical memory is empty — restore did not work"
-  fi
+CANONICAL_COUNT=$(ls "$CANONICAL"/*.md 2>/dev/null | wc -l)
+PROJECT_ID=$(curl -sf -H "Metadata-Flavor: Google" http://metadata.google.internal/computeMetadata/v1/project/project-id)
+BACKUP_EXISTS=$(gcloud storage ls "gs://${PROJECT_ID}-vps-backups/vm-state-latest.tar.gz" 2>/dev/null && echo yes || echo no)
+if [[ $CANONICAL_COUNT -eq 0 ]]; then
+  if [[ "$BACKUP_EXISTS" == "no" ]]; then echo "SKIP: no GCS backup exists yet"; else echo "FAIL: GCS backup exists but canonical memory is empty"; fi
 else
-  echo "PASS: canonical memory has \$CANONICAL_COUNT files (survived destroy)"
-  ls "\$CANONICAL"/*.md 2>/dev/null | xargs -I{} basename {}
-
+  echo "PASS: canonical memory has $CANONICAL_COUNT files"
   UNSEEDED=0
   for d in ~/.claude/projects/-home-claude-projects-reader-*/memory; do
-    [[ "\$d" == "\$CANONICAL" ]] && continue
-    [[ -d "\$d" ]] || continue
-    worker=\$(basename "\$(dirname "\$d")" | sed 's/-home-claude-projects-//')
-    [[ -d ~/projects/"\$worker" ]] || { echo "SKIP: \$worker has no live clone (orphaned entry)"; continue; }
-    count=\$(ls "\$d"/*.md 2>/dev/null | wc -l)
-    if [[ \$count -ge \$CANONICAL_COUNT ]]; then
-      echo "PASS: \$worker seeded (\$count files)"
+    [[ "$d" == "$CANONICAL" ]] && continue
+    [[ -d "$d" ]] || continue
+    worker=$(basename "$(dirname "$d")" | sed 's/-home-claude-projects-//')
+    [[ -d ~/projects/"$worker" ]] || { echo "SKIP: $worker has no live clone"; continue; }
+    count=$(ls "$d"/*.md 2>/dev/null | wc -l)
+    if [[ $count -ge $CANONICAL_COUNT ]]; then
+      echo "PASS: $worker seeded ($count files)"
     else
-      echo "FAIL: \$worker has only \$count/\$CANONICAL_COUNT canonical files — seeding did not work"
-      UNSEEDED=\$((UNSEEDED + 1))
+      echo "FAIL: $worker has only $count/$CANONICAL_COUNT files"
+      UNSEEDED=$((UNSEEDED + 1))
     fi
   done
-  [[ \$UNSEEDED -eq 0 ]] && echo "PASS: all live worker memory dirs properly seeded"
+  [[ $UNSEEDED -eq 0 ]] && echo "PASS: all live worker memory dirs properly seeded"
 fi
-\`\`\`
+EOFCHECK
+
+chmod +x ~/.check-env/*.sh
+
+cat > ~/check-env.md <<'CHECKENV'
+# Environment Health Check
+
+Run each check below and report PASS/FAIL/SKIP based on its output.
+Each check is a single pre-installed script — invoke it exactly as shown,
+do NOT inline or unwrap the script content. Run nothing else.
+
+After all checks, write a fenced code block with one line per check:
+`[PASS/FAIL/SKIP] <name> -- <notes>`
+Then a one-paragraph summary.
+
+## 1. CLI tools
+```bash
+bash ~/.check-env/check-1.sh
+```
+Expected: all 9 tools print a version string.
+
+## 2. Authentication
+```bash
+bash ~/.check-env/check-2.sh
+```
+Expected: gh shows account; gcloud prints a token.
+
+## 3. CLI token env vars
+```bash
+bash ~/.check-env/check-3.sh
+```
+Expected: GH_TOKEN, VERCEL_TOKEN, SUPABASE_ACCESS_TOKEN each print `set`.
+
+## 4. Docker (rootless)
+```bash
+bash ~/.check-env/check-4.sh
+```
+Expected: docker ps exits 0; hello-world greeting printed.
+
+## 5. GitHub SSH
+```bash
+bash ~/.check-env/check-5.sh
+```
+Expected: "Hi <username>! You have successfully authenticated..."
+
+## 6. GCS transfer bucket
+```bash
+bash ~/.check-env/check-6.sh
+```
+Expected: signed URL returns HTTP 200; object removed.
+
+## 7. Gemini API
+```bash
+bash ~/.check-env/check-7.sh
+```
+Expected: prints `pong`.
+
+## 8. gcloud IAP numpy
+```bash
+bash ~/.check-env/check-8.sh
+```
+Expected: prints a numpy version string.
+
+## 9. Playwright infrastructure
+```bash
+bash ~/.check-env/check-9.sh
+```
+Expected: 5 OS packages installed; playwright version printed.
+
+## 10. Project memory
+```bash
+bash ~/.check-env/check-10.sh
+```
+Expected: directories present for each active project.
+
+## 11. Permissions
+```bash
+bash ~/.check-env/check-11.sh
+```
+Expected: allow >= 120, deny >= 20, all 11 spot-checks PASS.
+
+## 12. Worker skill integrity
+```bash
+bash ~/.check-env/check-12.sh
+```
+Expected: PASS for all skill checks, or SKIP if no clones with .claude/skills.
+
+## 13. Memory propagation
+```bash
+bash ~/.check-env/check-13.sh
+```
+Expected: PASS for canonical memory + worker seeding, or SKIP if first boot.
 CHECKENV
 
 echo ">>> Per-user setup complete for $(whoami)."
