@@ -553,7 +553,17 @@ curl -sf -X POST \
 
 Expected: prints `pong`.
 
-## 8. Playwright infrastructure
+## 8. gcloud IAP tunnel (numpy)
+
+\`\`\`bash
+/usr/lib/google-cloud-sdk/platform/bundledpythonunix/bin/python3 \
+  -c "import numpy; print(numpy.__version__)" 2>&1
+\`\`\`
+
+Expected: prints a version string. If numpy is missing, every gcloud IAP SSH
+call emits a bandwidth warning to stderr that pollutes command output.
+
+## 9. Playwright infrastructure
 
 ```bash
 dpkg -l libatk1.0-0 libatk-bridge2.0-0 libcups2 libxkbcommon0 libgbm1 2>/dev/null \
@@ -563,7 +573,7 @@ playwright --version 2>/dev/null || echo "WARN: playwright not in PATH"
 
 Expected: all 5 OS packages installed; playwright binary responds with a version.
 
-## 9. Project memory
+## 10. Project memory
 
 ```bash
 ls ~/.claude/projects/
@@ -572,7 +582,7 @@ ls ~/.claude/projects/
 Expected: directories present for each active project.
 Report which have memory and which are missing.
 
-## 10. Permissions
+## 11. Permissions
 
 ```bash
 python3 -c "
@@ -603,7 +613,7 @@ for name, ok in checks:
 
 Expected: allow >= 120, deny >= 20, all 11 spot-checks pass.
 
-## 11. Worker skill integrity
+## 12. Worker skill integrity
 
 Reports SKIP if no workers are cloned yet — not a failure.
 
@@ -646,6 +656,7 @@ Report format:
 | GitHub SSH | PASS/FAIL | ... |
 | GCS transfer | PASS/FAIL | ... |
 | Gemini API | PASS/FAIL | ... |
+| gcloud IAP numpy | PASS/FAIL | ... |
 | Playwright infra | PASS/FAIL | ... |
 | Project memory | PASS/FAIL | ... |
 | Permissions | PASS/FAIL | ... |
