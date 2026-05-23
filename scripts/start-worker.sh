@@ -114,7 +114,7 @@ WorkingDirectory=$PROJECT_DIR
 Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
 Environment=DOCKER_HOST=unix:///run/user/%U/docker.sock
 EnvironmentFile=-%h/.config/claude-vps/tokens.systemd.env
-ExecStart=/usr/local/bin/claude remote-control --name "$PROJECT" --spawn same-dir --capacity 8
+ExecStart=/usr/local/bin/claude remote-control --name "$PROJECT" --spawn same-dir --capacity 8 --permission-mode bypassPermissions
 Restart=on-failure
 RestartSec=15
 StandardOutput=journal

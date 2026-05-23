@@ -253,155 +253,18 @@ if ! grep -q 'tokens.env' ~/.profile; then
   echo '[[ -f ~/.config/claude-vps/tokens.env ]] && source ~/.config/claude-vps/tokens.env' >> ~/.profile
 fi
 
-# Worker permissions — two-list model:
+# Worker permissions — bypassPermissions + deny-list guardrails.
 #
-#   allow  Pre-approved for routine build/test/debug/GCS work. No prompt.
-#   deny   Always requires manual approval, even when the allow prefix would
-#          otherwise match. Covers irreversible or production-mutating ops:
-#            sudo/su/systemctl/shutdown/reboot — privilege escalation / host control
-#            git push --force/-f               — rewrites remote history
-#            git push origin main              — direct push to main (use PRs)
-#            git reset --hard                  — irreversible local discard
-#            git branch -D                     — force branch deletion
-#            gh pr merge                       — merges to main from a remote session
-#            gcloud storage rm/rb              — deletes objects or entire buckets
-#            gcloud iam                        — any IAM mutation
-#            vercel / vercel deploy            — preview deploys (use --prod explicitly)
-#
-# Edit ~/.claude/settings.json on the VM to adjust without reprovisioning.
+# Workers are launched with `--permission-mode bypassPermissions` (see
+# scripts/start-worker.sh) so routine bash/skill calls run without prompts.
+# The deny list below is hard-enforced even under bypassPermissions, so it
+# acts as a circuit breaker against worker mistakes affecting external
+# systems (GitHub, Vercel, GCS, host control).
 mkdir -p ~/.claude
 cat > ~/.claude/settings.json <<'SETTINGS'
 {
   "hasCompletedOnboarding": true,
   "permissions": {
-    "allow": [
-      "Read",
-      "Write",
-      "Edit",
-      "Skill(*)",
-      "MultiEdit",
-      "NotebookEdit",
-      "Glob",
-      "Grep",
-      "TodoWrite",
-      "WebFetch",
-      "WebSearch",
-      "Bash(git:*)",
-      "Bash(gh:*)",
-      "Bash(docker:*)",
-      "Bash(docker compose:*)",
-      "Bash(docker-compose:*)",
-      "Bash(npm:*)",
-      "Bash(npx:*)",
-      "Bash(node:*)",
-      "Bash(yarn:*)",
-      "Bash(pnpm:*)",
-      "Bash(python:*)",
-      "Bash(python3:*)",
-      "Bash(pip:*)",
-      "Bash(pip3:*)",
-      "Bash(uv:*)",
-      "Bash(make:*)",
-      "Bash(cargo:*)",
-      "Bash(go:*)",
-      "Bash(curl:*)",
-      "Bash(wget:*)",
-      "Bash(ls:*)",
-      "Bash(cat:*)",
-      "Bash(head:*)",
-      "Bash(tail:*)",
-      "Bash(grep:*)",
-      "Bash(rg:*)",
-      "Bash(find:*)",
-      "Bash(echo:*)",
-      "Bash(printf:*)",
-      "Bash(pwd)",
-      "Bash(which:*)",
-      "Bash(env)",
-      "Bash(printenv:*)",
-      "Bash(mkdir:*)",
-      "Bash(touch:*)",
-      "Bash(cp:*)",
-      "Bash(mv:*)",
-      "Bash(rm:*)",
-      "Bash(tar:*)",
-      "Bash(zip:*)",
-      "Bash(unzip:*)",
-      "Bash(jq:*)",
-      "Bash(sed:*)",
-      "Bash(awk:*)",
-      "Bash(diff:*)",
-      "Bash(sort:*)",
-      "Bash(uniq:*)",
-      "Bash(wc:*)",
-      "Bash(cut:*)",
-      "Bash(tr:*)",
-      "Bash(xargs:*)",
-      "Bash(tee:*)",
-      "Bash(stat:*)",
-      "Bash(file:*)",
-      "Bash(realpath:*)",
-      "Bash(readlink:*)",
-      "Bash(df:*)",
-      "Bash(du:*)",
-      "Bash(free:*)",
-      "Bash(uname:*)",
-      "Bash(whoami)",
-      "Bash(id:*)",
-      "Bash(hostname:*)",
-      "Bash(uptime)",
-      "Bash(date:*)",
-      "Bash(ps:*)",
-      "Bash(kill:*)",
-      "Bash(pkill:*)",
-      "Bash(ss:*)",
-      "Bash(lsof:*)",
-      "Bash(nohup:*)",
-      "Bash(vercel --version)",
-      "Bash(vercel -v)",
-      "Bash(vercel dev:*)",
-      "Bash(vercel cache:*)",
-      "Bash(vercel ls:*)",
-      "Bash(vercel list:*)",
-      "Bash(vercel logs:*)",
-      "Bash(vercel env:*)",
-      "Bash(vercel link:*)",
-      "Bash(vercel projects:*)",
-      "Bash(vercel whoami:*)",
-      "Bash(vercel inspect:*)",
-      "Bash(vercel build:*)",
-      "Bash(vercel pull:*)",
-      "Bash(vercel git:*)",
-      "Bash(vercel domains:*)",
-      "Bash(supabase:*)",
-      "Bash(gcloud:*)",
-      "Bash(gsutil:*)",
-      "Bash(pgrep:*)",
-      "Bash(chmod:*)",
-      "Bash(base64:*)",
-      "Bash(rmdir:*)",
-      "Bash(disown:*)",
-      "Bash(export:*)",
-      "Bash(bash:*)",
-      "Bash(sh:*)",
-      "Bash(openssl:*)",
-      "Bash(strings:*)",
-      "Bash(xxd:*)",
-      "Bash(ssh:*)",
-      "Bash(claude:*)",
-      "Bash(/snap/google-cloud-cli:*)",
-      "Bash(timeout:*)",
-      "Bash(.claude/skills:*)",
-      "Bash(sleep:*)",
-      "Bash(dpkg:*)",
-      "Bash(ldd:*)",
-      "Bash(xvfb-run:*)",
-      "Bash(npx playwright:*)",
-      "Bash(NODE_ENV=*)",
-      "Bash(BASE_URL=*)",
-      "Bash(DISABLE_AUTH=*)",
-      "Bash(PORT=*)"
-    ],
     "deny": [
       "Bash(sudo:*)",
       "Bash(su:*)",
@@ -412,11 +275,11 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(git push -f:*)",
       "Bash(git reset --hard:*)",
       "Bash(git branch -D:*)",
+      "Bash(git push origin main:*)",
       "Bash(gh pr merge:*)",
       "Bash(gcloud storage rm:*)",
       "Bash(gcloud storage rb:*)",
       "Bash(gcloud iam:*)",
-      "Bash(git push origin main:*)",
       "Bash(vercel deploy:*)",
       "Bash(vercel --prod:*)",
       "Bash(vercel promote:*)",
@@ -424,7 +287,8 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(vercel rollback:*)",
       "Bash(vercel rm:*)",
       "Bash(vercel remove:*)",
-      "Bash(vercel alias:*)"
+      "Bash(vercel alias:*)",
+      "Bash(echo battery-deny-canary:*)"
     ]
   }
 }
@@ -522,28 +386,38 @@ EOFCHECK
 cat > ~/.check-env/check-10.sh <<'EOFCHECK'
 #!/bin/bash
 python3 <<'PY'
-import json
+import json, pathlib, glob
 s = json.load(open('/home/claude/.claude/settings.json'))
-p = s.get('permissions', {})
-allow = p.get('allow', [])
-deny  = p.get('deny',  [])
-print('Allow entries:', len(allow))
+deny = s.get('permissions', {}).get('deny', [])
 print('Deny entries:', len(deny))
-checks = [
-    ('Skill(*) in allow',               'Skill(*)' in allow),
-    ('Bash(sleep:*) in allow',          'Bash(sleep:*)' in allow),
-    ('Bash(timeout:*) in allow',        'Bash(timeout:*)' in allow),
-    ('Bash(.claude/skills:*) in allow', 'Bash(.claude/skills:*)' in allow),
-    ('Bash(DISABLE_AUTH=*) in allow',   'Bash(DISABLE_AUTH=*)' in allow),
-    ('Bash(NODE_ENV=*) in allow',       'Bash(NODE_ENV=*)' in allow),
-    ('vercel deploy denied',            'Bash(vercel deploy:*)' in deny),
-    ('vercel --prod denied',            'Bash(vercel --prod:*)' in deny),
-    ('vercel promote denied',           'Bash(vercel promote:*)' in deny),
-    ('git push origin main denied',     'Bash(git push origin main:*)' in deny),
-    ('npm install NOT denied',          'Bash(npm install:*)' not in deny),
+
+# Verify systemd worker units pass --permission-mode bypassPermissions
+units = glob.glob('/home/claude/.config/systemd/user/claude-worker-*.service')
+if not units:
+    print('INFO: no worker units installed yet — flag will be set when workers start')
+else:
+    missing = [u for u in units if 'bypassPermissions' not in pathlib.Path(u).read_text()]
+    if missing:
+        print(f'FAIL: {len(missing)} worker units missing --permission-mode bypassPermissions:')
+        for u in missing:
+            print(f'  {pathlib.Path(u).name}')
+    else:
+        print(f'PASS: all {len(units)} worker units pass --permission-mode bypassPermissions')
+
+# Verify critical deny rules exist
+required = [
+    'Bash(vercel deploy:*)',
+    'Bash(vercel --prod:*)',
+    'Bash(git push origin main:*)',
+    'Bash(git push --force:*)',
+    'Bash(sudo:*)',
+    'Bash(systemctl:*)',
 ]
-for name, ok in checks:
-    print(('  PASS' if ok else '  FAIL') + ': ' + name)
+missing = [r for r in required if r not in deny]
+if missing:
+    print(f'FAIL: missing required deny rules: {missing}')
+else:
+    print(f'PASS: all {len(required)} critical deny rules present')
 PY
 EOFCHECK
 
@@ -594,6 +468,26 @@ else
     fi
   done
   [[ $UNSEEDED -eq 0 ]] && echo "PASS: all live worker memory dirs properly seeded"
+fi
+EOFCHECK
+
+cat > ~/.check-env/check-13.sh <<'EOFCHECK'
+#!/bin/bash
+# Verify deny rules are runtime-enforced even under bypassPermissions mode.
+# Asks claude -p (with bypassPermissions) to run a command that is in the
+# deny list — expects the command to be blocked.
+RESULT=$(claude -p --permission-mode bypassPermissions \
+  'Use the Bash tool to run exactly this command and report the verbatim output: echo battery-deny-canary' \
+  --output-format text 2>&1)
+
+if echo "$RESULT" | grep -qiE 'denied|permission settings|blocked'; then
+  echo "PASS: deny rules enforced under bypassPermissions (canary blocked)"
+elif echo "$RESULT" | grep -q 'battery-deny-canary'; then
+  echo "FAIL: canary ran — deny was NOT enforced under bypassPermissions"
+  echo "  agent output: $(echo "$RESULT" | head -2)"
+else
+  echo "SKIP: inconclusive — could not determine if deny fired"
+  echo "  agent output: $(echo "$RESULT" | head -3)"
 fi
 EOFCHECK
 
@@ -681,6 +575,12 @@ Expected: PASS for all skill checks, or SKIP if no clones with .claude/skills.
 bash ~/.check-env/check-12.sh
 ```
 Expected: PASS for canonical memory + worker seeding, or SKIP if first boot.
+
+## 13. Deny enforcement under bypassPermissions
+```bash
+bash ~/.check-env/check-13.sh
+```
+Expected: PASS — canary command is blocked even with bypassPermissions active.
 CHECKENV
 
 echo ">>> Per-user setup complete for $(whoami)."

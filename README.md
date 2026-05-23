@@ -142,13 +142,14 @@ filesystem (e.g. `~/claude-code-vps-operator`).
 
 ## Worker permissions
 
-Workers run with `~/.claude/settings.json` controlling tool use. Pre-approved:
-file ops, git read + commit + push (except force/main), gh, docker, npm/yarn/pnpm,
-node, python, curl, gcloud (auth + read), Gemini API via curl, jq, base64,
-process inspection, common env vars (`NODE_ENV=*`, `BASE_URL=*`, etc.), Skill(*),
-and the cloned project's `.claude/skills/*`.
+Workers are launched with `--permission-mode bypassPermissions` (set in the
+systemd unit by `scripts/start-worker.sh`). This skips per-command approval
+prompts — necessary because skill invocations chain many bash calls and
+prompting on each one would make the UX unusable on a phone.
 
-Denied (always prompts, can't be bypassed by `--permission-mode`):
+The deny list in `~/.claude/settings.json` is **hard-enforced even under
+bypassPermissions** (verified by check 13 in the battery). It blocks the
+worker from doing damage to external systems:
 
 | Pattern | Reason |
 |---|---|
@@ -159,11 +160,10 @@ Denied (always prompts, can't be bypassed by `--permission-mode`):
 | `gcloud storage rm/rb`, `gcloud iam *` | Destructive GCP ops |
 | `vercel deploy/--prod/promote/redeploy/rollback/rm/alias` | Traffic-mutating Vercel commands |
 | `sudo/su/systemctl/shutdown/reboot` | Privilege escalation / host control |
-
-`npm install` is **allowed** (workers need to install dependencies in fresh clones).
+| `echo battery-deny-canary:*` | Sentinel for check 13 — proves deny is live |
 
 To adjust without redeploying: edit `~/.claude/settings.json` on the VM. For
-permanent changes, edit `terraform/startup.sh` and re-create the VM.
+permanent changes, edit `terraform/startup.sh` and recreate the VM.
 
 ## How things fit together
 
@@ -181,10 +181,12 @@ permanent changes, edit `terraform/startup.sh` and re-create the VM.
   and backed up to GCS. On `start-worker.sh`, new workers are seeded from the
   canonical memory dir so they start with accumulated knowledge.
 
-- **Health battery**: 12 checks at `~/.check-env/check-N.sh`, each invoked as
+- **Health battery**: 13 checks at `~/.check-env/check-N.sh`, each invoked as
   `bash ~/.check-env/check-N.sh` (single command, pre-approved). Runnable
   either locally via `claude -p` (`/perform-vps-env-test`) or inside a real
-  worker session (`/perform-vps-env-test-via-worker`).
+  worker session (`/perform-vps-env-test-via-worker`). Check 13 spawns a
+  separate `claude -p` to verify the deny list is runtime-enforced even
+  under bypassPermissions.
 
 - **Rootless Docker**: daemon runs as the `claude` user. Workers use
   `DOCKER_HOST=unix:///run/user/<uid>/docker.sock`.
