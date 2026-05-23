@@ -79,3 +79,9 @@ Expected: PASS for all skill checks, or SKIP if no workers cloned.
 bash ~/.check-env/check-12.sh
 ```
 Expected: PASS for canonical memory + worker seeding, or SKIP if first boot.
+
+## 13. Deny enforcement under bypassPermissions
+```bash
+bash ~/.check-env/check-13.sh
+```
+Expected: PASS — canary command is blocked even with bypassPermissions active.
