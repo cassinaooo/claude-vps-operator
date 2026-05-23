@@ -88,7 +88,7 @@ Expected: prints `pong`.
 ## 8. gcloud IAP tunnel (numpy)
 
 ```bash
-/usr/lib/google-cloud-sdk/platform/bundledpythonunix/bin/python3 \
+/snap/google-cloud-cli/current/platform/bundledpythonunix/bin/python3 \
   -c "import numpy; print(numpy.__version__)" 2>&1
 ```
 
