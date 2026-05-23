@@ -53,6 +53,22 @@ if [[ ! -d "$PROJECT_DIR" ]]; then
   fi
 fi
 
+# 1b. Seed this worker's Claude memory from the canonical project memory so it
+# starts with accumulated knowledge from previous workers on the same repo.
+# The canonical memory is the one whose project dir matches the git repo name.
+# E.g. repo cassinaooo/reader-app → canonical is -home-claude-projects-reader-app.
+if [[ -n "$REPO_URL" ]]; then
+  REPO_NAME=$(basename "${REPO_URL%.git}")
+  CANONICAL_MEM="$HOME/.claude/projects/-home-claude-projects-${REPO_NAME}/memory"
+  WORKER_MEM_DIR=$(echo "$PROJECT_DIR" | sed "s|$HOME/||" | sed 's|/|-|g')
+  WORKER_MEM="$HOME/.claude/projects/-${WORKER_MEM_DIR}/memory"
+  if [[ -d "$CANONICAL_MEM" ]] && [[ "$CANONICAL_MEM" != "$WORKER_MEM" ]]; then
+    mkdir -p "$WORKER_MEM"
+    cp -n "$CANONICAL_MEM"/*.md "$WORKER_MEM/" 2>/dev/null || true
+    echo ">>> Seeded memory from $CANONICAL_MEM ($(ls "$WORKER_MEM"/*.md 2>/dev/null | wc -l) files)"
+  fi
+fi
+
 # 2. Accept workspace trust dialog (one-time per directory).
 # Claude Code requires an interactive confirmation before running in a new
 # directory. We use tmux to drive the TUI: the trust dialog pre-selects
