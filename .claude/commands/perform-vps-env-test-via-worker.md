@@ -34,7 +34,7 @@ After the code block, write one paragraph summarizing the overall result. Do not
 ### 3. Wait for the user to paste the response back
 
 Once the user pastes the response:
-- Verify all 13 checks ran
+- Verify all 12 checks ran
 - Flag any FAILs
 - Note any SKIPs and whether they're expected (worker integrity SKIP is expected for the probe worker since it IS the only worker)
 - Report a summary

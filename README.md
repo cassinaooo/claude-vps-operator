@@ -1,67 +1,74 @@
 # claude-code-vps-operator
 
-Infrastructure and orchestration for running Claude Code on a GCP VPS,
-controlled by a long-running "VPS Operator" Claude Code session that lives in
-WSL and is reachable from a phone.
+Infrastructure and orchestration for running multiple Claude Code worker
+sessions on a single GCP VPS, controlled from a long-running **VPS Operator**
+Claude Code session that you reach from your phone via claude.ai/code.
 
 ## Architecture
 
 Three layers:
 
-**1. The WSL box (local Windows machine, running WSL2 Ubuntu)**
-- Hosts the **VPS Operator** — a long-running `claude --remote-control "VPS Operator"`
-  session started from `operator/`.
-- Reachable from your phone via claude.ai/code (Remote Control).
-- Drives the VPS: spin up / shut down / snapshot the VM, start / stop / inspect workers.
+**1. The operator machine (WSL / Linux)**
+- Hosts the **VPS Operator** — a `claude` session run from this repo.
+- Drives the VPS via the skills in `.claude/commands/` (Terraform, SSH, gcloud).
+- You reach the Operator session from your phone via claude.ai/code.
 
 **2. The GCP VPS**
-- A single Ubuntu 22.04 VM on GCE (`e2-standard-2`, 40 GB disk, `us-central1-a`).
-- SSH access via Google IAP tunnel — no public SSH port exposed.
-- Runs N **worker** Claude Code sessions, each a `claude remote-control` server
-  under a systemd `--user` unit (`claude-worker-<project>.service`), one per project.
-- Workers survive reboots and short network outages.
-- `claude`, `vercel`, and `supabase` CLIs are installed system-wide in `/usr/local/bin`.
-- Authenticated once via interactive `/login` (claude.ai OAuth). Token persists
-  in `~/.claude/` on the VM.
+- Single Ubuntu 22.04 VM (`e2-standard-2`, 40 GB, `us-central1-a`).
+- SSH only via Google IAP tunnel — no public SSH port.
+- Runs N **worker** Claude Code sessions, each a `claude remote-control`
+  process under a systemd `--user` unit (`claude-worker-<name>.service`),
+  one per project clone.
+- `claude`, `vercel`, `supabase`, `gh`, `gcloud`, `docker` (rootless),
+  `playwright` are pre-installed system-wide.
 
-**3. The phone (the actual UX surface)**
+**3. The phone (the UX surface)**
 - Claude mobile app or claude.ai/code in a browser.
-- Shows the Operator session (on WSL) plus one worker per project (on the VPS).
-- Talk to the Operator to *manage the system*; talk to individual workers to *do project work*.
-- Enable push notifications (`/config` → "Push when Claude decides") so workers
-  can ping you when long tasks finish.
+- Shows the Operator session plus one entry per worker.
+- Talk to the **Operator** to *manage the system*; talk to a **worker** to
+  *do project work*.
 
-## Operator's mental model
+## Persistence model
 
-| Tool | Purpose | When to use |
+| State | Where it lives | Survives VM destroy? |
 |---|---|---|
-| **Terraform** (`terraform/`) | Declarative infra shape | Machine type, disk size, region, firewall rules |
-| **GCE MCP** (Claude.ai connector) | Runtime VM ops | Start, stop, snapshot, status |
-| **SSH + scripts** (`scripts/`) | In-VM operations | Worker processes, logs, repos, disk |
+| GitHub SSH key | `~/.ssh/id_ed25519` → GCS backup, restored at boot | Yes |
+| Project memory | `~/.claude/projects/*/memory/` → GCS backup | Yes |
+| CLI tokens (`gh`, `vercel`, `supabase`) | GCP Secret Manager → fetched at boot | Yes |
+| Claude OAuth token | `~/.claude/.credentials.json` | **No — `/login` after each recreate** |
 
-Slash commands in `operator/commands/` codify the common workflows. Full
-instructions in `operator/CLAUDE.md`.
+Workers need a fresh interactive OAuth session for the workspace trust
+dialog anyway, so the token isn't persisted. The `claude_credentials` secret
+was removed.
 
-## Prerequisites
+## Operator skills
 
-Run everything inside WSL (Ubuntu) — not PowerShell or CMD. Keep the repo in
-the WSL filesystem (e.g. `~/claude-code-vps-operator`).
+In `.claude/commands/`:
 
-| Tool | Install |
+| Skill | Purpose |
 |---|---|
-| `gcloud` | https://cloud.google.com/sdk/docs/install#deb |
-| `terraform` ≥ 1.5 | `wget` + unzip to `~/.local/bin` if not in apt |
-| `claude` CLI | https://docs.anthropic.com/en/docs/claude-code |
-| `git`, `ssh`, `ssh-keygen` | `sudo apt install -y git openssh-client` |
+| `/create-vps` | Provision the VM, wait for bootstrap, remind user to `/login` |
+| `/destroy-vps` | Back up memory + SSH key to GCS, destroy VM (secrets preserved by `prevent_destroy`) |
+| `/recreate-vps` | `/destroy-vps` + `/create-vps` + `/perform-vps-env-test` |
+| `/perform-vps-env-test` | Run the 12-check battery via `claude -p` on the VM |
+| `/perform-vps-env-test-via-worker` | Run the battery inside a real worker session (catches env issues the local battery misses) |
+| `/start-feature-worker` | Start a named worker and print a TDD prompt to paste into the session |
 
 ## First-time setup
+
+Run everything inside WSL Ubuntu (not PowerShell). Keep the repo in the WSL
+filesystem (e.g. `~/claude-code-vps-operator`).
+
+**Prerequisites:** `gcloud`, `terraform` ≥ 1.5, `claude` CLI, `git`, `ssh`.
 
 1. Enable GCP APIs:
    ```bash
    export PROJECT_ID=your-project-id
    gcloud config set project $PROJECT_ID
-   gcloud services enable compute.googleapis.com iam.googleapis.com iap.googleapis.com
+   gcloud services enable compute.googleapis.com iam.googleapis.com \
+     iap.googleapis.com secretmanager.googleapis.com
    ```
+
 2. Create a versioned GCS bucket for Terraform state:
    ```bash
    export TFSTATE_BUCKET=$PROJECT_ID-tfstate
@@ -69,179 +76,155 @@ the WSL filesystem (e.g. `~/claude-code-vps-operator`).
      --location=us-central1 --uniform-bucket-level-access
    gcloud storage buckets update gs://$TFSTATE_BUCKET --versioning
    ```
-3. Configure Terraform backend and variables:
+
+3. Configure Terraform backend + vars:
    ```bash
    cp terraform/backend.hcl.example terraform/backend.hcl
-   # edit backend.hcl — set bucket = "<your-bucket-name>"
+   # edit: bucket = "<your-bucket-name>"
    ```
    Create `terraform/terraform.tfvars`:
    ```hcl
    project_id = "your-project-id"
    iap_user   = "user:you@example.com"
    ```
-4. Generate the SSH key Terraform will install on the VM:
+
+4. Generate the SSH key Terraform installs on the VM:
    ```bash
    ssh-keygen -t ed25519 -f ~/.ssh/claude_gcp -N "" -C "claude-gcp"
    ```
-5. Authenticate gcloud:
+
+5. Auth gcloud:
    ```bash
    gcloud auth application-default login   # used by Terraform
    gcloud auth login                       # used by the IAP ProxyCommand
    ```
-6. Provision:
+
+6. Provision and add the SSH alias:
    ```bash
    cd terraform
    terraform init -backend-config=backend.hcl
    terraform apply
-   ```
-7. Paste `terraform output ssh_config_snippet` into `~/.ssh/config` (WSL).
-   Test with `ssh claude-vps` — the connection tunnels through Google IAP.
-
-8. Authenticate Claude Code **as the `claude` user** — this is where workers
-   store their OAuth token, so it must be done under that account.
-
-   From WSL:
-   ```bash
-   ssh claude-vps   # connects as claude
-   claude
-   # /login   — choose claude.ai, complete OAuth in the browser
-   # /config  — enable "Push when Claude decides"
-   # exit
-   exit
+   # Paste `terraform output ssh_config_snippet` into ~/.ssh/config
    ```
 
-   Alternatively, from the GCP Console browser SSH (which connects as your
-   Google identity):
-   ```bash
-   sudo su - claude
-   claude
-   # /login
-   # /config  → enable "Push when Claude decides"
-   # exit
-   exit
-   ```
-
-   Repeat when the OAuth token expires.
-
-9. (Optional) Upload CLI tokens to Secret Manager:
+7. Upload CLI tokens to Secret Manager (rotate without redeploying):
    ```bash
    printf '%s' "$VERCEL_PAT"   | gcloud secrets versions add vercel-token          --data-file=-
    printf '%s' "$SUPABASE_PAT" | gcloud secrets versions add supabase-access-token --data-file=-
    printf '%s' "$GITHUB_PAT"   | gcloud secrets versions add github-token          --data-file=-
+   # SSH key for github.com (PEM contents):
+   gcloud secrets versions add github-ssh-key --data-file=-  < ~/.ssh/id_ed25519
    ```
-   The VM fetches them at boot into `~/.config/claude-vps/tokens.env`. Secrets
-   you skip are silently ignored. To rotate, upload a new version and ask the
-   Operator to *"refresh credentials on the VPS"*.
 
-10. Start the Operator from WSL:
-    ```bash
-    cd operator
-    claude --remote-control "VPS Operator"
-    ```
-    Verify the session appears at claude.ai/code on your phone.
+8. `/login` Claude Code on the VM:
+   ```bash
+   gcloud compute ssh claude@claude-code-vps \
+     --tunnel-through-iap --project=$PROJECT_ID -- -t "claude"
+   # then: /login   (browser OAuth flow)
+   ```
 
-11. From the phone, tell the Operator: *"Start a worker for project `foo` from
-    `https://github.com/me/foo`."* It will clone the repo, write the systemd
-    unit, and start it. A `foo` Remote Control session appears in the mobile app
-    within seconds.
+9. Run the Operator from this repo:
+   ```bash
+   cd ~/claude-code-vps-operator
+   claude
+   ```
+   It picks up `.claude/commands/` automatically. From the phone, ask it to
+   `/perform-vps-env-test` to confirm everything is healthy.
 
 ## Operating the system
 
-Talk to the **VPS Operator** to manage the box; talk to individual **workers**
-to do project work. Examples:
-
-- *"Spin up the VPS"* → starts the VM, waits for SSH, lists workers
-- *"Shut down the VPS"* → confirms, stops the VM to save billing
-- *"Snapshot before I do something risky"* → boot disk snapshot for rollback
-- *"Start a worker for `<project>` from `<repo-url>`"* → clones, writes systemd unit, starts
-- *"What's running?"* → table of workers, status, uptime, project dir
-- *"Tail logs for `<project>`"* → recent journalctl for that worker
-- *"Refresh credentials on the VPS"* → pulls latest secret versions, no restart needed
-
-## Maintenance
-
-**Rotate a CLI token** (vercel/supabase/github):
-```bash
-printf '%s' "$NEW_PAT" | gcloud secrets versions add <secret-name> --data-file=- --project=<gcp-project>
-```
-Then ask the Operator: *"refresh credentials on the VPS"*.
-
-**Renew Claude.ai OAuth** (when workers report auth errors):
-```bash
-# From GCP Console SSH on the VM:
-sudo su - claude
-claude
-# /login
-# exit
-exit
-```
-
-**Destroy and recreate the VM** (e.g. to test infra changes):
-```bash
-cd terraform
-terraform destroy   # type "yes" when prompted
-terraform apply
-# Clear the stale SSH host key:
-ssh-keygen -f ~/.ssh/known_hosts -R claude-code-vps
-# Re-upload secrets (destroy wipes Secret Manager values):
-printf '%s' "$PAT" | gcloud secrets versions add vercel-token --data-file=-
-printf '%s' "$PAT" | gcloud secrets versions add supabase-access-token --data-file=-
-printf '%s' "$PAT" | gcloud secrets versions add github-token --data-file=-
-# Re-login as claude (see step 8 above)
-```
-
-**Start a worker on a fresh VM:** `start-worker.sh` handles the two one-time
-Claude Code prompts automatically (workspace trust + "Enable Remote Control?")
-using a tmux session. No manual intervention needed.
+| Ask the Operator | What happens |
+|---|---|
+| "Recreate the VPS" | `/recreate-vps` — backup, destroy, create, run battery |
+| "Start a worker for `<name>` from `<repo>`" | `/start-feature-worker` — clone, systemd unit, ready to receive prompts |
+| "Run the health battery via a real worker" | `/perform-vps-env-test-via-worker` — spawn probe worker, you paste prompt, results back |
+| "What's the VM status" | `gcloud compute instances describe …` via the Operator |
 
 ## Worker permissions
 
-Workers run with a two-list permission model in `~/.claude/settings.json`:
+Workers run with `~/.claude/settings.json` controlling tool use. Pre-approved:
+file ops, git read + commit + push (except force/main), gh, docker, npm/yarn/pnpm,
+node, python, curl, gcloud (auth + read), Gemini API via curl, jq, base64,
+process inspection, common env vars (`NODE_ENV=*`, `BASE_URL=*`, etc.), Skill(*),
+and the cloned project's `.claude/skills/*`.
 
-**Pre-approved (no prompt):** file ops, git read/commit/push, gh, docker, npm scripts, node, python, curl, gcloud auth/storage read, Gemini API calls, jq, base64, process inspection.
+Denied (always prompts, can't be bypassed by `--permission-mode`):
 
-**Always prompts (deny list overrides allow):**
-
-| Command | Reason |
+| Pattern | Reason |
 |---|---|
 | `git push --force/-f` | Rewrites remote history |
-| `git reset --hard` | Irreversible local discard |
-| `git branch -D` | Force branch deletion |
+| `git push origin main` | Direct push to main forbidden |
+| `git reset --hard`, `git branch -D` | Irreversible local destruction |
 | `gh pr merge` | Merges to main from a remote session |
-| `gcloud storage rm/rb` | Deletes objects or buckets |
-| `gcloud iam *` | Any IAM mutation |
-| `npm install` | Production dependency changes |
-| `sudo/su/systemctl` | Privilege escalation / host control |
+| `gcloud storage rm/rb`, `gcloud iam *` | Destructive GCP ops |
+| `vercel deploy/--prod/promote/redeploy/rollback/rm/alias` | Traffic-mutating Vercel commands |
+| `sudo/su/systemctl/shutdown/reboot` | Privilege escalation / host control |
 
-To adjust without reprovisioning: edit `~/.claude/settings.json` directly on the VM. The startup script rewrites it on fresh VMs, so persist permanent changes in `terraform/startup.sh`.
+`npm install` is **allowed** (workers need to install dependencies in fresh clones).
+
+To adjust without redeploying: edit `~/.claude/settings.json` on the VM. For
+permanent changes, edit `terraform/startup.sh` and re-create the VM.
 
 ## How things fit together
 
-- **`ANTHROPIC_API_KEY` on the VPS** — Remote Control uses OAuth (not an API key).
-  The startup script strips it from `/etc/environment` so it never interferes.
-- **Claude.ai auth** — issued via interactive `/login` on the VM, once per VM
-  (or when the token expires). CLI tokens (vercel/supabase/github) flow through
-  Secret Manager and rotate without SSH.
-- **Worker restarts** — systemd restarts crashed workers with `RestartSec=15`.
-  Individual session state is lost on restart, but the worker server comes back.
-- **Worker capacity** — `--capacity 8` per worker. Up to 32 is supported.
-- **Rootless Docker** — the daemon runs as the `claude` user. Workers use
+- **Spawn mode**: workers use `claude remote-control --spawn same-dir`. On-demand
+  sessions share the project clone (already trust-accepted). `--spawn worktree`
+  was abandoned because each new worktree triggers a workspace trust dialog
+  that can't be answered without a TTY, killing the spawned session silently.
+
+- **Per-worker isolation**: each worker is its own git clone with its own
+  `.claude/settings.json`, dev-server port (random per-PWD hash), and Supabase
+  port block (also per-PWD hash). Workers do not interfere with each other.
+
+- **Memory propagation**: on destroy, all worker memory directories are merged
+  into the canonical `~/.claude/projects/-home-claude-projects-<repo>/memory/`
+  and backed up to GCS. On `start-worker.sh`, new workers are seeded from the
+  canonical memory dir so they start with accumulated knowledge.
+
+- **Health battery**: 12 checks at `~/.check-env/check-N.sh`, each invoked as
+  `bash ~/.check-env/check-N.sh` (single command, pre-approved). Runnable
+  either locally via `claude -p` (`/perform-vps-env-test`) or inside a real
+  worker session (`/perform-vps-env-test-via-worker`).
+
+- **Rootless Docker**: daemon runs as the `claude` user. Workers use
   `DOCKER_HOST=unix:///run/user/<uid>/docker.sock`.
+
+- **`ANTHROPIC_API_KEY` on the VM**: remote-control uses OAuth, not the API
+  key. Bootstrap strips it from `/etc/environment` so it never interferes.
+
+## Gotchas (lessons learned the hard way)
+
+**1. `--spawn worktree` is broken under systemd.** Each on-demand worktree is a new directory needing workspace trust accepted interactively. Systemd has no TTY, so the spawned session dies silently with "Workspace not trusted." Symptoms: app shows "Remote Control disconnected. The bridged Claude Code process stopped responding mid-turn." Always use `--spawn same-dir`.
+
+**2. `claude remote-control` writes its TUI to `/dev/tty`, not stdout.** Running it in background with redirected output produces an EMPTY log file even when the process is running fine. To inspect, use the journal (`journalctl --user -u claude-worker-<name>`) or a PTY wrapper (`tmux` / `script`).
+
+**3. The claude.ai/code UI sticks to dead sessions.** When you stop a worker and restart it with the same env ID, the app keeps routing to the old session. Symptom: "Queue feedback…" placeholder and blank chat, sent messages never reach the VM (capacity stays 0/8). **Fix**: in the app, tap **+ New session** from the home list — don't re-enter the existing chat.
+
+**4. Battery checks must be pre-installed script files, not inline bash in markdown.** Agents unwrap multi-line bash blocks into semicolon-joined one-liners that don't match `Bash(echo:*)` etc. — every check then prompts. Each check is a script at `~/.check-env/check-N.sh` invoked as a single `bash <path>` command, matching `Bash(bash:*)` once.
+
+**5. Claude OAuth on the VM is not persisted, by design.** Workers need a fresh interactive OAuth session for the workspace trust dialog anyway. `/login` is required after every VM recreation. The `claude-credentials` Secret Manager entry and `upload-claude-credentials.sh` script were removed.
+
+**6. `Bash(VAR=value cmd)` is matched on `VAR=` prefix, not on `cmd`.** `NODE_ENV=test npm run test` will prompt even when both `NODE_ENV=*` and `npm:*` are allowed. Use `export NODE_ENV=test` on a separate line, or pass config as script flags.
 
 ## Layout
 
 ```
 .
 ├── README.md
-├── terraform/          # provisioning + state config
+├── .claude/commands/     # operator skills (slash commands)
+├── terraform/            # provisioning
 │   ├── main.tf
 │   ├── variables.tf
 │   ├── outputs.tf
-│   ├── startup.sh      # runs as root on VM first boot
-│   └── backend.hcl.example
-├── operator/           # VPS Operator agent's home
-│   ├── CLAUDE.md       # operator instructions
-│   ├── .mcp.json       # project-local MCP servers
-│   └── commands/       # slash commands
-└── scripts/            # bash glue invoked by the operator
+│   └── startup.sh        # runs as root on first boot; bakes in
+│                         # check-env scripts, settings.json, etc.
+└── scripts/              # bash glue invoked by the operator
+    ├── ssh-vps.sh
+    ├── start-worker.sh
+    ├── stop-worker.sh
+    ├── list-workers.sh
+    ├── backup-vm-state.sh
+    ├── merge-worker-memories.sh
+    └── check-env.md      # source for the battery prompt (also embedded
+                          # in startup.sh so workers find it at ~/check-env.md)
 ```
