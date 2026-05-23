@@ -669,11 +669,19 @@ Report format:
 \`\`\`bash
 CANONICAL=~/.claude/projects/-home-claude-projects-reader-app/memory
 CANONICAL_COUNT=\$(ls "\$CANONICAL"/*.md 2>/dev/null | wc -l)
+PROJECT_ID=\$(curl -sf -H "Metadata-Flavor: Google" \
+  http://metadata.google.internal/computeMetadata/v1/project/project-id)
+BACKUP_EXISTS=\$(gcloud storage ls "gs://\${PROJECT_ID}-vps-backups/vm-state-latest.tar.gz" \
+  2>/dev/null && echo yes || echo no)
 
 if [[ \$CANONICAL_COUNT -eq 0 ]]; then
-  echo "SKIP: canonical reader-app memory is empty (fresh VM or no prior backup)"
+  if [[ "\$BACKUP_EXISTS" == "no" ]]; then
+    echo "SKIP: no GCS backup exists yet — this is the first ever boot"
+  else
+    echo "FAIL: GCS backup exists but canonical memory is empty — restore did not work"
+  fi
 else
-  echo "PASS: canonical memory has \$CANONICAL_COUNT files"
+  echo "PASS: canonical memory has \$CANONICAL_COUNT files (survived destroy)"
   ls "\$CANONICAL"/*.md 2>/dev/null | xargs -I{} basename {}
 
   UNSEEDED=0
@@ -685,7 +693,7 @@ else
     if [[ \$count -ge \$CANONICAL_COUNT ]]; then
       echo "PASS: \$worker seeded (\$count files)"
     else
-      echo "WARN: \$worker has only \$count/\$CANONICAL_COUNT canonical files"
+      echo "FAIL: \$worker has only \$count/\$CANONICAL_COUNT canonical files — seeding did not work"
       UNSEEDED=\$((UNSEEDED + 1))
     fi
   done
