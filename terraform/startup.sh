@@ -410,6 +410,7 @@ cat > ~/.claude/settings.json <<'SETTINGS'
       "Bash(xxd:*)",
       "Bash(ssh:*)",
       "Bash(claude:*)",
+      "Bash(/snap/google-cloud-cli:*)",
       "Bash(timeout:*)",
       "Bash(.claude/skills:*)",
       "Bash(sleep:*)",
@@ -697,6 +698,7 @@ else
     [[ "\$d" == "\$CANONICAL" ]] && continue
     [[ -d "\$d" ]] || continue
     worker=\$(basename "\$(dirname "\$d")" | sed 's/-home-claude-projects-//')
+    [[ -d ~/projects/"\$worker" ]] || { echo "SKIP: \$worker has no live clone (orphaned entry)"; continue; }
     count=\$(ls "\$d"/*.md 2>/dev/null | wc -l)
     if [[ \$count -ge \$CANONICAL_COUNT ]]; then
       echo "PASS: \$worker seeded (\$count files)"
@@ -705,7 +707,7 @@ else
       UNSEEDED=\$((UNSEEDED + 1))
     fi
   done
-  [[ \$UNSEEDED -eq 0 ]] && echo "PASS: all worker memory dirs properly seeded"
+  [[ \$UNSEEDED -eq 0 ]] && echo "PASS: all live worker memory dirs properly seeded"
 fi
 \`\`\`
 CHECKENV
