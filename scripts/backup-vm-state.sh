@@ -2,14 +2,15 @@
 # Snapshot critical VM state to GCS so a recreated VM can restore it at boot.
 #
 # Backs up:
-#   ~/.claude/projects/      — project memory files (most valuable)
-#   ~/.ssh/id_ed25519{,.pub} — GitHub SSH key
+#   ~/.claude/projects/*/memory/  — project memory files
+#   ~/.ssh/id_ed25519{,.pub}      — GitHub SSH key
 #
-# Note: ~/.claude/.credentials.json is NOT in this backup — it is persisted
-# separately via Secret Manager (scripts/upload-claude-credentials.sh) and
-# restored automatically at boot by refresh-cli-tokens.
+# Claude OAuth credentials are NOT persisted — the user must /login after
+# each VM recreation. Workers need a fresh interactive OAuth session anyway
+# for the workspace trust dialog.
 #
-# Skips cache, plugins, sessions, history — all large and easily regenerated.
+# Session JSONLs are also excluded — their presence makes Claude skip the
+# trust dialog on fresh VMs, which breaks remote-control.
 set -euo pipefail
 
 PROJECT_ID=$(curl -sH "Metadata-Flavor: Google" \

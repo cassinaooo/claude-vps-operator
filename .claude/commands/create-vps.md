@@ -1,4 +1,4 @@
-Create the VPS VM and wait for bootstrap to complete, then verify credentials.
+Create the VPS VM and wait for bootstrap to complete.
 
 Steps (run terraform commands from /home/user/claude-code-vps-operator/terraform/):
 
@@ -12,22 +12,22 @@ terraform apply -auto-approve
 ssh-keygen -f ~/.ssh/known_hosts -R claude-code-vps 2>/dev/null || true
 ```
 
-3. Poll until bootstrap is complete (check every 15s, up to 10 minutes):
+3. Poll until bootstrap completes (every 15s, up to 10 minutes):
 ```bash
 bash /home/user/claude-code-vps-operator/scripts/ssh-vps.sh \
   "grep -c 'Bootstrap complete' /var/log/claude-startup.log 2>/dev/null || echo 0"
 ```
-Keep polling until the count is ≥ 1. If it fails after 10 minutes, check the log tail for errors and report.
+Keep polling until the count is ≥ 1. If it fails after 10 minutes, tail `/var/log/claude-startup.log` for errors and report.
 
-4. Test whether Claude credentials were restored automatically:
+4. Tell the user that **/login is required** before starting any workers. Claude OAuth credentials are not persisted across VM recreations. SSH in as the claude user:
+
 ```bash
-bash /home/user/claude-code-vps-operator/scripts/ssh-vps.sh \
-  "bash -l -c 'claude -p \"Reply with the single word: ready\" --output-format text 2>&1'"
+gcloud compute ssh claude@claude-code-vps \
+  --tunnel-through-iap \
+  --project=<gcp-project> \
+  -- -t "claude"
 ```
 
-- If the response is "ready" (or any valid reply): credentials restored for -p/API mode.
-- If the response contains "Not logged in": tell the user they must SSH in as the claude user and run `/login`, then run `bash scripts/upload-claude-credentials.sh` from the operator to persist the new credentials.
+Then `/login` and complete the browser OAuth flow.
 
-Note: even when credentials are restored, **`/login` is still required before starting workers** (`start-worker.sh`). The restored credentials only cover non-interactive (`-p`) use. Workers need a fresh interactive OAuth session so the workspace trust dialog can appear. Remind the user of this after reporting credential status.
-
-Report the final state clearly.
+Report success and remind the user about /login.
