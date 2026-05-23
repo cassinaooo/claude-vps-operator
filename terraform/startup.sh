@@ -54,14 +54,6 @@ fi
 npm --userconfig /dev/null install -g --prefix /usr/local \
   @anthropic-ai/claude-code vercel supabase
 
-# numpy for gcloud's bundled Python — suppresses the IAP tunnel bandwidth warning.
-# Uses the stable `current` symlink so this survives snap updates without hardcoding
-# a revision number (/snap/google-cloud-cli/current/ always points to the active rev).
-GCPY=/snap/google-cloud-cli/current/platform/bundledpythonunix/bin/python3
-if [[ -x "$GCPY" ]]; then
-  "$GCPY" -m pip install numpy --quiet --break-system-packages 2>/dev/null || true
-fi
-
 # Playwright system dependencies — installed globally so workers can run
 # Playwright tests without needing sudo. Workers still run `npx playwright install`
 # per-project to get the browser binaries, but the OS libraries are pre-installed.
@@ -187,20 +179,7 @@ else
   echo ">>> github-ssh-key: no version, skipped"
 fi
 
-# Claude OAuth credentials — restoring these avoids the manual /login step
-# after each VM recreation. Upload a fresh version after every /login via
-# scripts/upload-claude-credentials.sh on the operator machine.
-creds=$(curl -sf -H "Authorization: Bearer $SA_TOKEN" \
-  "https://secretmanager.googleapis.com/v1/projects/$PROJECT_ID/secrets/claude-credentials/versions/latest:access" \
-  2>/dev/null | jq -r '.payload.data // empty' | base64 -d 2>/dev/null || true)
-if [[ -n "$creds" ]]; then
-  mkdir -p "$HOME/.claude"
-  printf '%s' "$creds" > "$HOME/.claude/.credentials.json"
-  chmod 600 "$HOME/.claude/.credentials.json"
-  echo ">>> Loaded claude-credentials"
-else
-  echo ">>> claude-credentials: no version, skipped"
-fi
+
 SCRIPT
 chmod +x /usr/local/bin/refresh-cli-tokens
 
@@ -531,21 +510,16 @@ EOFCHECK
 
 cat > ~/.check-env/check-8.sh <<'EOFCHECK'
 #!/bin/bash
-/snap/google-cloud-cli/current/platform/bundledpythonunix/bin/python3 -c "import numpy; print(numpy.__version__)" 2>&1
-EOFCHECK
-
-cat > ~/.check-env/check-9.sh <<'EOFCHECK'
-#!/bin/bash
 dpkg -l libatk1.0-0 libatk-bridge2.0-0 libcups2 libxkbcommon0 libgbm1 2>/dev/null | awk '/^ii/{print $2, "installed"}' | sort
 playwright --version 2>/dev/null || echo "WARN: playwright not in PATH"
 EOFCHECK
 
-cat > ~/.check-env/check-10.sh <<'EOFCHECK'
+cat > ~/.check-env/check-9.sh <<'EOFCHECK'
 #!/bin/bash
 ls ~/.claude/projects/
 EOFCHECK
 
-cat > ~/.check-env/check-11.sh <<'EOFCHECK'
+cat > ~/.check-env/check-10.sh <<'EOFCHECK'
 #!/bin/bash
 python3 <<'PY'
 import json
@@ -573,7 +547,7 @@ for name, ok in checks:
 PY
 EOFCHECK
 
-cat > ~/.check-env/check-12.sh <<'EOFCHECK'
+cat > ~/.check-env/check-11.sh <<'EOFCHECK'
 #!/bin/bash
 if [[ -d "$PWD/.claude/skills/run-with-logs" ]]; then
   WORKER="$PWD"
@@ -595,7 +569,7 @@ grep -q 'md5' "$SS" 2>/dev/null && echo "PASS: start-supabase uses hash-based po
 grep -q 'assume-unchanged' "$SS" 2>/dev/null && echo "PASS: start-supabase marks config.toml assume-unchanged" || echo "FAIL: start-supabase may leave config.toml dirty"
 EOFCHECK
 
-cat > ~/.check-env/check-13.sh <<'EOFCHECK'
+cat > ~/.check-env/check-12.sh <<'EOFCHECK'
 #!/bin/bash
 CANONICAL=~/.claude/projects/-home-claude-projects-reader-app/memory
 CANONICAL_COUNT=$(ls "$CANONICAL"/*.md 2>/dev/null | wc -l)
@@ -678,39 +652,33 @@ bash ~/.check-env/check-7.sh
 ```
 Expected: prints `pong`.
 
-## 8. gcloud IAP numpy
+## 8. Playwright infrastructure
 ```bash
 bash ~/.check-env/check-8.sh
 ```
-Expected: prints a numpy version string.
+Expected: 5 OS packages installed; playwright version printed.
 
-## 9. Playwright infrastructure
+## 9. Project memory
 ```bash
 bash ~/.check-env/check-9.sh
 ```
-Expected: 5 OS packages installed; playwright version printed.
+Expected: directories present for each active project.
 
-## 10. Project memory
+## 10. Permissions
 ```bash
 bash ~/.check-env/check-10.sh
 ```
-Expected: directories present for each active project.
+Expected: allow >= 120, deny >= 20, all 11 spot-checks PASS.
 
-## 11. Permissions
+## 11. Worker skill integrity
 ```bash
 bash ~/.check-env/check-11.sh
 ```
-Expected: allow >= 120, deny >= 20, all 11 spot-checks PASS.
-
-## 12. Worker skill integrity
-```bash
-bash ~/.check-env/check-12.sh
-```
 Expected: PASS for all skill checks, or SKIP if no clones with .claude/skills.
 
-## 13. Memory propagation
+## 12. Memory propagation
 ```bash
-bash ~/.check-env/check-13.sh
+bash ~/.check-env/check-12.sh
 ```
 Expected: PASS for canonical memory + worker seeding, or SKIP if first boot.
 CHECKENV

@@ -50,38 +50,32 @@ bash ~/.check-env/check-7.sh
 ```
 Expected: prints `pong`.
 
-## 8. gcloud IAP numpy
+## 8. Playwright infrastructure
 ```bash
 bash ~/.check-env/check-8.sh
 ```
-Expected: prints a numpy version string.
+Expected: 5 OS packages installed; playwright version printed.
 
-## 9. Playwright infrastructure
+## 9. Project memory
 ```bash
 bash ~/.check-env/check-9.sh
 ```
-Expected: 5 OS packages installed; playwright version printed.
+Expected: directories present for each active project.
 
-## 10. Project memory
+## 10. Permissions
 ```bash
 bash ~/.check-env/check-10.sh
 ```
-Expected: directories present for each active project.
+Expected: allow >= 120, deny >= 20, all 11 spot-checks PASS.
 
-## 11. Permissions
+## 11. Worker skill integrity
 ```bash
 bash ~/.check-env/check-11.sh
 ```
-Expected: allow >= 120, deny >= 20, all 11 spot-checks PASS.
-
-## 12. Worker skill integrity
-```bash
-bash ~/.check-env/check-12.sh
-```
 Expected: PASS for all skill checks, or SKIP if no workers cloned.
 
-## 13. Memory propagation
+## 12. Memory propagation
 ```bash
-bash ~/.check-env/check-13.sh
+bash ~/.check-env/check-12.sh
 ```
 Expected: PASS for canonical memory + worker seeding, or SKIP if first boot.
