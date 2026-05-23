@@ -38,7 +38,7 @@ if [[ -z "$FILE_LIST" ]]; then
   exit 0
 fi
 
-bash -l -c "claude -p '
+bash -l -c "claude -p --permission-mode bypassPermissions '
 You are consolidating project memory files from multiple worker clones of the
 same repository into a single canonical memory directory.
 
