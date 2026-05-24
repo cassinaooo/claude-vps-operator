@@ -39,20 +39,22 @@ resource "google_project_service" "secretmanager" {
 # Empty secret containers for the worker CLI tokens. Values are uploaded
 # out-of-band so they never appear in tfvars, state, or git:
 #
-#   gcloud secrets versions add vercel-token          --data-file=<(printf %s "$PAT")
-#   gcloud secrets versions add supabase-access-token --data-file=<(printf %s "$PAT")
-#   gcloud secrets versions add github-token          --data-file=<(printf %s "$PAT")
+#   gcloud secrets versions add VERCEL_TOKEN          --data-file=<(printf %s "$PAT")
+#   gcloud secrets versions add SUPABASE_ACCESS_TOKEN --data-file=<(printf %s "$PAT")
+#   gcloud secrets versions add GH_TOKEN              --data-file=<(printf %s "$PAT")
 #
 # Claude.ai auth is intentionally NOT in this list — Remote Control's docs
 # require an interactive `/login` on the VM, and replicating credentials across
 # machines is unsupported. The user accepts a one-time SSH-in per VM to /login.
 # A secret with no versions costs $0 and is skipped silently by the VM.
 locals {
+  # SCREAMING_SNAKE_CASE so SM secret name == env var name == GH Actions secret name.
+  # See refresh-cli-tokens in startup.sh for how the VM consumes these.
   vm_secrets = toset([
-    "vercel-token",
-    "supabase-access-token",
-    "github-token",
-    "github-ssh-key",
+    "VERCEL_TOKEN",
+    "SUPABASE_ACCESS_TOKEN",
+    "GH_TOKEN",
+    "GITHUB_SSH_KEY",
   ])
 }
 
@@ -178,7 +180,7 @@ resource "google_storage_bucket" "app_tfstate" {
 }
 
 # Dedicated SA used by GitHub Actions (and optionally by workers on the VM
-# via the terraform-sa-key secret) to read/write the app tfstate and run
+# via the GOOGLE_CREDENTIALS secret) to read/write the app tfstate and run
 # terraform plan/apply for app resources. Roles for managing actual app
 # resources are added on-demand as the app's terraform grows.
 resource "google_service_account" "terraform" {
@@ -202,7 +204,7 @@ resource "google_storage_bucket_iam_member" "terraform_state_admin" {
 # create) and uploaded to this secret. Terraform only manages the container,
 # not the key value, so the key never lives in tfstate.
 resource "google_secret_manager_secret" "terraform_sa_key" {
-  secret_id = "terraform-sa-key"
+  secret_id = "GOOGLE_CREDENTIALS"
   replication {
     auto {}
   }
