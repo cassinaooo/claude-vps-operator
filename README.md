@@ -50,9 +50,11 @@ In `.claude/commands/`:
 | `/create-vps` | Provision the VM, wait for bootstrap, remind user to `/login` |
 | `/destroy-vps` | Back up memory + SSH key to GCS, destroy VM (secrets preserved by `prevent_destroy`) |
 | `/recreate-vps` | `/destroy-vps` + `/create-vps` + `/perform-vps-env-test` |
-| `/perform-vps-env-test` | Run the 12-check battery via `claude -p` on the VM |
+| `/perform-vps-env-test` | Run the 13-check battery via `claude -p` on the VM |
 | `/perform-vps-env-test-via-worker` | Run the battery inside a real worker session (catches env issues the local battery misses) |
 | `/start-feature-worker` | Start a named worker and print a TDD prompt to paste into the session |
+| `/merge-worker-memories` | Merge all worker memory dirs into the canonical project memory (without destroying) |
+| `/sync-secrets` | One-way sync GCP Secret Manager → GitHub Actions secrets for `reader-app` |
 
 ## First-time setup
 
@@ -165,6 +167,40 @@ worker from doing damage to external systems:
 To adjust without redeploying: edit `~/.claude/settings.json` on the VM. For
 permanent changes, edit `terraform/startup.sh` and recreate the VM.
 
+## Secret management
+
+**GCP Secret Manager (SM) is the source of truth.** GitHub Actions secrets are a sync target. All secrets use `SCREAMING_SNAKE_CASE` so the SM name == env var name == GH Actions secret name (no mental translation).
+
+### Inventory (15 total in SM)
+
+| Secret | Consumers |
+|---|---|
+| `VERCEL_TOKEN` | VM workers (refresh-cli-tokens), GH Actions |
+| `SUPABASE_ACCESS_TOKEN` | VM workers, GH Actions |
+| `GH_TOKEN` | VM workers (for `gh` CLI) — **SM-only**, GH Actions has its built-in `GITHUB_TOKEN` |
+| `GITHUB_SSH_KEY` | VM workers (git clones over SSH) — **SM-only** |
+| `GOOGLE_CREDENTIALS` | GH Actions (terraform CI auth), VM workers (when running terraform locally) |
+| `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_SUPABASE_*` | App runtime |
+| `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `AUTH_SECRET` | App runtime (auth.js / NextAuth) |
+| `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | GH Actions (vercel CLI deploys) |
+
+The `terraform/main.tf` `vm_secrets` set lists the ones the VM SA (`claude-vps`) has IAM read access to. The terraform SA (`terraform@`) has its own narrow grant on `GOOGLE_CREDENTIALS`.
+
+### Adding or rotating a secret
+
+```bash
+# 1. Upload to SM (source of truth)
+printf '%s' "the-value" | gcloud secrets versions add SECRET_NAME \
+  --data-file=- --project=reader-app-496702
+
+# 2. Sync to GH Actions
+/sync-secrets             # via the operator
+# or directly:
+bash scripts/sync-secrets-sm-to-gh.sh
+```
+
+For brand-new secret names that the VM needs to read, also add the name to `vm_secrets` in `terraform/main.tf` and `terraform apply`.
+
 ## How things fit together
 
 - **Spawn mode**: workers use `claude remote-control --spawn same-dir`. On-demand
@@ -227,6 +263,7 @@ permanent changes, edit `terraform/startup.sh` and recreate the VM.
     ├── list-workers.sh
     ├── backup-vm-state.sh
     ├── merge-worker-memories.sh
+    ├── sync-secrets-sm-to-gh.sh  # SM → GH Actions one-way sync
     └── check-env.md      # source for the battery prompt (also embedded
                           # in startup.sh so workers find it at ~/check-env.md)
 ```
