@@ -96,9 +96,9 @@ resource "google_service_account" "claude_vps" {
 # Vertex AI — workers can call Gemini models via the aiplatform REST API.
 # The token is obtained from the metadata server: gcloud auth print-access-token
 resource "google_project_iam_member" "vps_aiplatform_user" {
-  project = var.project_id
-  role    = "roles/aiplatform.user"
-  member  = "serviceAccount:${google_service_account.claude_vps.email}"
+  project    = var.project_id
+  role       = "roles/aiplatform.user"
+  member     = "serviceAccount:${google_service_account.claude_vps.email}"
   depends_on = [google_project_service.aiplatform]
 }
 
@@ -136,7 +136,7 @@ resource "google_storage_bucket" "transfer_area" {
   # Auto-delete objects after 7 days — transfer area is ephemeral by design.
   lifecycle_rule {
     condition { age = 7 }
-    action    { type = "Delete" }
+    action { type = "Delete" }
   }
 }
 
@@ -153,6 +153,69 @@ resource "google_service_account_iam_member" "vps_sign_blobs" {
   service_account_id = google_service_account.claude_vps.name
   role               = "roles/iam.serviceAccountTokenCreator"
   member             = "serviceAccount:${google_service_account.claude_vps.email}"
+}
+
+# --- Reader-app terraform CI infra ---
+# These resources support GitHub Actions running terraform for the reader-app
+# repo (separate from the operator terraform managing this VPS). Kept here
+# rather than in a separate repo because they're shared project-wide infra.
+
+# Versioned bucket holding the reader-app's terraform state.
+resource "google_storage_bucket" "app_tfstate" {
+  name          = "${var.project_id}-app-tfstate"
+  location      = var.region
+  force_destroy = false
+
+  uniform_bucket_level_access = true
+
+  versioning {
+    enabled = true
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# Dedicated SA used by GitHub Actions (and optionally by workers on the VM
+# via the terraform-sa-key secret) to read/write the app tfstate and run
+# terraform plan/apply for app resources. Roles for managing actual app
+# resources are added on-demand as the app's terraform grows.
+resource "google_service_account" "terraform" {
+  account_id   = "terraform"
+  display_name = "Terraform CI"
+  description  = "Used by GitHub Actions to apply reader-app terraform"
+}
+
+resource "google_storage_bucket_iam_member" "terraform_state_admin" {
+  bucket = google_storage_bucket.app_tfstate.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.terraform.email}"
+}
+
+# SA key for the terraform SA, stored in Secret Manager so it can be:
+#   - fetched by GH Actions (via the GOOGLE_CREDENTIALS GH Actions secret,
+#     which is set manually from a key version)
+#   - fetched by workers on the VM (claude-vps SA has secretAccessor below)
+#
+# The key itself is created out-of-band (gcloud iam service-accounts keys
+# create) and uploaded to this secret. Terraform only manages the container,
+# not the key value, so the key never lives in tfstate.
+resource "google_secret_manager_secret" "terraform_sa_key" {
+  secret_id = "terraform-sa-key"
+  replication {
+    auto {}
+  }
+  depends_on = [google_project_service.secretmanager]
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "google_secret_manager_secret_iam_member" "vps_terraform_key_access" {
+  secret_id = google_secret_manager_secret.terraform_sa_key.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.claude_vps.email}"
 }
 
 # Grant the operator IAP tunnel access. Without this, IAM blocks the tunnel
