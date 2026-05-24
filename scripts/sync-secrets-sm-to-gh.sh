@@ -69,7 +69,9 @@ for sm in "${SM_SECRETS[@]}"; do
     skipped=$((skipped + 1))
     continue
   fi
-  if printf '%s' "$value" | gh secret set "$sm" --repo "$REPO" --body - > /dev/null 2>&1; then
+  # gh secret set reads from stdin when --body is omitted. (--body - would set
+  # the secret value to the literal string "-".)
+  if printf '%s' "$value" | gh secret set "$sm" --repo "$REPO" > /dev/null 2>&1; then
     echo "  ✓ pushed: $sm"
     pushed=$((pushed + 1))
   else
