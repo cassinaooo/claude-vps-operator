@@ -157,13 +157,13 @@ fetch_to_env() {
   fi
 }
 
-fetch_to_env vercel-token          VERCEL_TOKEN
-fetch_to_env supabase-access-token SUPABASE_ACCESS_TOKEN
-fetch_to_env github-token          GH_TOKEN
+fetch_to_env VERCEL_TOKEN VERCEL_TOKEN
+fetch_to_env SUPABASE_ACCESS_TOKEN SUPABASE_ACCESS_TOKEN
+fetch_to_env GH_TOKEN GH_TOKEN
 
 # SSH key for GitHub — stored as raw PEM in Secret Manager, not a token env var.
 key_data=$(curl -sf -H "Authorization: Bearer $SA_TOKEN" \
-  "https://secretmanager.googleapis.com/v1/projects/$PROJECT_ID/secrets/github-ssh-key/versions/latest:access" \
+  "https://secretmanager.googleapis.com/v1/projects/$PROJECT_ID/secrets/GITHUB_SSH_KEY/versions/latest:access" \
   2>/dev/null | jq -r '.payload.data // empty' | base64 -d 2>/dev/null || true)
 if [[ -n "$key_data" ]]; then
   mkdir -p "$HOME/.ssh"
@@ -174,9 +174,9 @@ if [[ -n "$key_data" ]]; then
   if ! grep -q github.com "$HOME/.ssh/known_hosts" 2>/dev/null; then
     ssh-keyscan -H github.com >> "$HOME/.ssh/known_hosts" 2>/dev/null || true
   fi
-  echo ">>> Loaded github-ssh-key"
+  echo ">>> Loaded GITHUB_SSH_KEY"
 else
-  echo ">>> github-ssh-key: no version, skipped"
+  echo ">>> GITHUB_SSH_KEY: no version, skipped"
 fi
 
 
