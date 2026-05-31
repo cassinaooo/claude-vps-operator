@@ -220,6 +220,47 @@ resource "google_secret_manager_secret_iam_member" "vps_terraform_key_access" {
   member    = "serviceAccount:${google_service_account.claude_vps.email}"
 }
 
+# --- Reader-app runtime SA ---
+# Used by the deployed app (on Vercel) to call Vertex AI for Gemini TTS and
+# any other runtime GCP needs. Lives here (not in the app repo) so the app's
+# terraform CI SA doesn't need project-level IAM admin roles — it only needs
+# narrow secretAccessor on the one secret below, granted right here.
+resource "google_service_account" "reader_app_runtime" {
+  account_id   = "reader-app-runtime"
+  display_name = "Reader app runtime"
+  description  = "Used by reader-app on Vercel to call GCP services (Vertex AI Gemini, etc.) at runtime"
+}
+
+resource "google_project_iam_member" "reader_app_runtime_aiplatform" {
+  project    = var.project_id
+  role       = "roles/aiplatform.user"
+  member     = "serviceAccount:${google_service_account.reader_app_runtime.email}"
+  depends_on = [google_project_service.aiplatform]
+}
+
+# SA key for the reader-app-runtime SA, stored in Secret Manager. Key value
+# is uploaded out-of-band; terraform only manages the container. The app's
+# terraform reads this via a google_secret_manager_secret_version data source
+# and pushes the value to Vercel as env var GOOGLE_APPLICATION_CREDENTIALS_JSON.
+resource "google_secret_manager_secret" "reader_app_runtime_key" {
+  secret_id = "GOOGLE_APPLICATION_CREDENTIALS_JSON"
+  replication {
+    auto {}
+  }
+  depends_on = [google_project_service.secretmanager]
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# Narrow grant: the app's terraform CI SA can read THIS secret only.
+# No project-level IAM admin needed — this is the only authority bump.
+resource "google_secret_manager_secret_iam_member" "terraform_runtime_key_access" {
+  secret_id = google_secret_manager_secret.reader_app_runtime_key.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.terraform.email}"
+}
+
 # Grant the operator IAP tunnel access. Without this, IAM blocks the tunnel
 # before sshd ever sees a packet.
 resource "google_project_iam_member" "iap_tunnel_user" {
