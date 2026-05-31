@@ -70,6 +70,20 @@ elif command -v gcloud >/dev/null; then
   ln -sf "$(command -v gcloud)" /usr/local/bin/gcloud
 fi
 
+# --- Terraform ---
+# Workers occasionally edit .tf files for app-side infra. `terraform fmt` and
+# `terraform validate` locally catch syntax errors before CI does. HashiCorp's
+# apt repo, latest stable.
+if ! command -v terraform >/dev/null; then
+  curl -fsSL https://apt.releases.hashicorp.com/gpg \
+    | gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
+  chmod go+r /usr/share/keyrings/hashicorp-archive-keyring.gpg
+  echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(. /etc/os-release && echo "$VERSION_CODENAME") main" \
+    > /etc/apt/sources.list.d/hashicorp.list
+  apt-get update -qq
+  apt-get install -y -qq terraform
+fi
+
 # --- Docker (rootless) ---
 # The daemon runs inside the claude user's namespace. A container breakout
 # reaches the claude user on the host, not root.
@@ -326,6 +340,7 @@ vercel --version
 supabase --version
 gh --version
 gcloud --version
+terraform --version
 docker version --format '{{.Server.Version}}'
 node --version
 git --version
