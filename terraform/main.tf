@@ -253,11 +253,23 @@ resource "google_secret_manager_secret" "reader_app_runtime_key" {
   }
 }
 
-# Narrow grant: the app's terraform CI SA can read THIS secret only.
-# No project-level IAM admin needed — this is the only authority bump.
+# Narrow grants: the app's terraform CI SA can read THIS secret only.
+# Two roles needed: secretAccessor (read payload via versions.access) and
+# viewer (read metadata via versions.get/list). The terraform data source
+# `google_secret_manager_secret_version` with `version = "latest"` calls
+# versions.list to resolve "latest" → version number, then versions.access.
+# secretAccessor alone is insufficient; plan errors with 403 on
+# secretmanager.versions.get. Both grants scoped to this one secret —
+# no project-level authority.
 resource "google_secret_manager_secret_iam_member" "terraform_runtime_key_access" {
   secret_id = google_secret_manager_secret.reader_app_runtime_key.id
   role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.terraform.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "terraform_runtime_key_viewer" {
+  secret_id = google_secret_manager_secret.reader_app_runtime_key.id
+  role      = "roles/secretmanager.viewer"
   member    = "serviceAccount:${google_service_account.terraform.email}"
 }
 
