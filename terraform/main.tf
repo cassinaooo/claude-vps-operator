@@ -273,6 +273,36 @@ resource "google_secret_manager_secret_iam_member" "terraform_runtime_key_viewer
   member    = "serviceAccount:${google_service_account.terraform.email}"
 }
 
+# --- App-side SM secrets the terraform CI SA needs to read ---
+# These SM secrets are created out-of-band (gcloud) and consumed by the
+# reader-app's terraform via google_secret_manager_secret_version data
+# sources to wire Vercel env vars. Both roles needed: secretAccessor (read
+# payload) + viewer (read metadata to resolve "latest"). Same pattern as
+# the reader_app_runtime_key grants above. Add a name to this set when a
+# new SM secret is wired into the app's terraform/env_vars.tf.
+locals {
+  app_tf_readable_secrets = toset([
+    "SENTRY_DSN",
+    "SENTRY_CI_AUTH_TOKEN",
+    "SENTRY_ORG",
+    "SENTRY_PROJECT",
+  ])
+}
+
+resource "google_secret_manager_secret_iam_member" "terraform_app_secret_accessor" {
+  for_each  = local.app_tf_readable_secrets
+  secret_id = "projects/${var.project_id}/secrets/${each.key}"
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.terraform.email}"
+}
+
+resource "google_secret_manager_secret_iam_member" "terraform_app_secret_viewer" {
+  for_each  = local.app_tf_readable_secrets
+  secret_id = "projects/${var.project_id}/secrets/${each.key}"
+  role      = "roles/secretmanager.viewer"
+  member    = "serviceAccount:${google_service_account.terraform.email}"
+}
+
 # Grant the operator IAP tunnel access. Without this, IAM blocks the tunnel
 # before sshd ever sees a packet.
 resource "google_project_iam_member" "iap_tunnel_user" {
