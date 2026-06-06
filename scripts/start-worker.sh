@@ -53,19 +53,29 @@ if [[ ! -d "$PROJECT_DIR" ]]; then
   fi
 fi
 
-# 1b. Seed this worker's Claude memory from the canonical project memory so it
-# starts with accumulated knowledge from previous workers on the same repo.
-# The canonical memory is the one whose project dir matches the git repo name.
-# E.g. repo cassinaooo/reader-app → canonical is -home-claude-projects-reader-app.
+# 1b. Symlink this worker's Claude memory path to the canonical project memory.
+# Workers derive their default memory dir from their cwd (which differs per worker:
+# -home-claude-projects-<workername>), while the canonical lives at
+# -home-claude-projects-<reponame>. Without this symlink, each worker reads/writes
+# its own copy and the memory drifts across workers, requiring a merge step at
+# backup time. With the symlink, all workers on the same repo share one memory
+# directory at the filesystem level — single source of truth, no merge needed.
 if [[ -n "$REPO_URL" ]]; then
   REPO_NAME=$(basename "${REPO_URL%.git}")
   CANONICAL_MEM="$HOME/.claude/projects/-home-claude-projects-${REPO_NAME}/memory"
   WORKER_MEM_DIR=$(echo "$PROJECT_DIR" | sed "s|$HOME/||" | sed 's|/|-|g')
   WORKER_MEM="$HOME/.claude/projects/-${WORKER_MEM_DIR}/memory"
-  if [[ -d "$CANONICAL_MEM" ]] && [[ "$CANONICAL_MEM" != "$WORKER_MEM" ]]; then
-    mkdir -p "$WORKER_MEM"
-    cp -n "$CANONICAL_MEM"/*.md "$WORKER_MEM/" 2>/dev/null || true
-    echo ">>> Seeded memory from $CANONICAL_MEM ($(ls "$WORKER_MEM"/*.md 2>/dev/null | wc -l) files)"
+  if [[ "$CANONICAL_MEM" != "$WORKER_MEM" ]]; then
+    mkdir -p "$CANONICAL_MEM"             # ensure symlink target exists
+    mkdir -p "$(dirname "$WORKER_MEM")"   # ensure parent of symlink exists
+    # If a real directory is occupying WORKER_MEM (older spawns left one), clear
+    # it so the symlink can take its place. Existing symlinks get refreshed by
+    # `ln -sfn`.
+    if [[ -d "$WORKER_MEM" && ! -L "$WORKER_MEM" ]]; then
+      rm -rf "$WORKER_MEM"
+    fi
+    ln -sfn "$CANONICAL_MEM" "$WORKER_MEM"
+    echo ">>> Memory linked: $WORKER_MEM → $CANONICAL_MEM"
   fi
 fi
 
