@@ -63,7 +63,12 @@ fi
 if [[ -n "$REPO_URL" ]]; then
   REPO_NAME=$(basename "${REPO_URL%.git}")
   CANONICAL_MEM="$HOME/.claude/projects/-home-claude-projects-${REPO_NAME}/memory"
-  WORKER_MEM_DIR=$(echo "$PROJECT_DIR" | sed "s|$HOME/||" | sed 's|/|-|g')
+  # Match Claude Code's actual path derivation: full absolute path with `/`
+  # converted to `-`, prefixed with `-`. For PROJECT_DIR=/home/claude/projects/foo
+  # this yields ~/.claude/projects/-home-claude-projects-foo/memory.
+  # Earlier versions stripped $HOME, which produced -projects-foo and missed
+  # where Claude Code actually reads/writes.
+  WORKER_MEM_DIR=$(echo "$PROJECT_DIR" | sed 's|^/||' | sed 's|/|-|g')
   WORKER_MEM="$HOME/.claude/projects/-${WORKER_MEM_DIR}/memory"
   if [[ "$CANONICAL_MEM" != "$WORKER_MEM" ]]; then
     mkdir -p "$CANONICAL_MEM"             # ensure symlink target exists
