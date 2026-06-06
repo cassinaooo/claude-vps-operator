@@ -24,7 +24,11 @@ bash /home/user/claude-code-vps-operator/scripts/start-worker.sh <worker-name> <
 **Task:** <FEATURE>
 
 ## Step 1 — Understand
-Read any project memory files in `~/.claude/projects/-home-claude-projects-<repo-name>/memory/` that look relevant (especially anything pointed at above). Use the `adhoc-ui-screenshot` or `screenshot` skill if UI is involved, and pass screenshots to `interpret-screenshot-with-gemini`. Then report:
+Read any project memory files in `~/.claude/projects/-home-claude-projects-<repo-name>/memory/` that look relevant (especially anything pointed at above).
+
+**For any UI-touching task** (visual change, new screen, layout adjustment, gesture, etc.) — capture the current state with the `screenshot` or `adhoc-ui-screenshot` skill and **always** pass the result through `interpret-screenshot-with-gemini` before proposing the change. Same for verifying the change worked: capture the new state and interpret it. Don't trust DOM inspection alone for visual correctness.
+
+Then report:
 - Your understanding of the current behavior and the gap
 - Your proposed plan (the strategy is yours to choose — pick something and justify it)
 - Any decisions that need a human call (UX direction, library choice, migration scope, etc.) — list them and **wait for confirmation** before moving on
@@ -38,14 +42,19 @@ Run the tests after each meaningful change. Run `npx tsc --noEmit` after each me
 ## Step 4 — Ship
 Once all tests pass, push the branch and open a PR with a clear description of what changed and why.
 
+After opening the PR, **wait for CI to go green before declaring done.** Watch the checks (`gh pr checks --watch` or poll with `gh run watch`). If any check fails, fix and re-push — do not call the work shipped until every required check is passing.
+
 ## Step 5 — Cleanup
 Before declaring done:
+- **Update memory**: if this work surfaced a new convention, gotcha, or design decision that future workers should know, add or extend the relevant `project-*.md` or `feedback-*.md` file in the canonical memory dir (`~/.claude/projects/-home-claude-projects-<repo-name>/memory/`). Don't duplicate what's already there; add only what's new.
 - Run the full test suite one more time end-to-end; confirm all tests pass
 - Add regression coverage for anything the task touched that wasn't already tested
 - Grep the codebase for stale references to anything you renamed/removed/replaced; delete or update
 - Update README/docs/comments that referenced the old behavior
 - Re-run `npx tsc --noEmit` to confirm types are clean
+- For UI changes: re-screenshot the final state and re-interpret via `interpret-screenshot-with-gemini` to confirm visual correctness
 - Commit the cleanup (one final commit is fine if small) and push to the same PR
+- **Verify CI stays green on the cleanup commit too**
 - Reply on the PR thread describing what cleanup landed in the last commit
 ```
 
