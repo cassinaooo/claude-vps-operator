@@ -274,10 +274,73 @@ fi
 # The deny list below is hard-enforced even under bypassPermissions, so it
 # acts as a circuit breaker against worker mistakes affecting external
 # systems (GitHub, Vercel, GCS, host control).
-mkdir -p ~/.claude
+#
+# Hooks:
+#   - PostToolUse on Bash → if the command was `git push`, inject a cleanup
+#     checklist reminder so workers don't forget the post-ship sweep.
+#
+# Push notifications: agentPushNotifEnabled=true sends a notification to
+# the paired Claude mobile app when a long-running task finishes or the
+# agent needs a decision.
+
+mkdir -p ~/.claude ~/.local/share/claude-hooks
+
+# Post-push cleanup hook: triggered after Bash tool calls; only does anything
+# if the command was actually a git push. Exit code 2 with stderr surfaces
+# as a system reminder to the agent.
+cat > ~/.local/share/claude-hooks/post-push-cleanup.sh <<'HOOK'
+#!/usr/bin/env bash
+set -euo pipefail
+INPUT=$(cat)
+CMD=$(echo "$INPUT" | jq -r '.tool_input.command // ""' 2>/dev/null || echo "")
+if [[ "$CMD" != *"git push"* ]]; then
+  exit 0
+fi
+cat >&2 <<'REMIND'
+You just pushed. Before declaring this work done, run the cleanup sweep:
+
+1. **Wait for CI green.** `gh pr checks --watch` until every required check
+   passes. If anything fails, fix and push again. The work is not "done"
+   until green.
+
+2. **Memory sweep.** If this work surfaced a new convention, gotcha, or
+   design decision future workers should know, add or extend the relevant
+   `project-*.md` or `feedback-*.md` in
+   `~/.claude/projects/-home-claude-projects-reader-app/memory/`.
+   Don't duplicate; only add what is genuinely new.
+
+3. **Codebase sweep.** Grep for stale references to anything you renamed
+   or removed. Update README, docs, comments. `npx tsc --noEmit` must be
+   clean. Run the full test suite end-to-end.
+
+4. **UI sweep (only for UI changes).** Re-screenshot the final state and
+   pass it through `interpret-screenshot-with-gemini` to confirm visual
+   correctness.
+
+5. **Commit cleanup, push, watch CI again, reply on PR thread describing
+   what landed in the cleanup commit.**
+REMIND
+exit 2
+HOOK
+chmod +x ~/.local/share/claude-hooks/post-push-cleanup.sh
+
 cat > ~/.claude/settings.json <<'SETTINGS'
 {
   "hasCompletedOnboarding": true,
+  "agentPushNotifEnabled": true,
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/claude/.local/share/claude-hooks/post-push-cleanup.sh"
+          }
+        ]
+      }
+    ]
+  },
   "permissions": {
     "deny": [
       "Bash(sudo:*)",
