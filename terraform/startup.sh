@@ -293,7 +293,11 @@ cat > ~/.local/share/claude-hooks/post-push-cleanup.sh <<'HOOK'
 set -euo pipefail
 INPUT=$(cat)
 CMD=$(echo "$INPUT" | jq -r '.tool_input.command // ""' 2>/dev/null || echo "")
-if [[ "$CMD" != *"git push"* ]]; then
+# Only fire when the command starts with `git push` — substring matching
+# false-positives on `git push` appearing as text in args (gh pr create
+# --body, smoke-test loops, etc.). Trade-off: chained pushes like
+# `git add . && git push` won't trigger; push as a standalone command.
+if [[ ! "$CMD" =~ ^[[:space:]]*git[[:space:]]+push([[:space:]]|$) ]]; then
   exit 0
 fi
 cat >&2 <<'REMIND'
