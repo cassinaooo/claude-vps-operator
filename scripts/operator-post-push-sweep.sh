@@ -14,14 +14,14 @@ set -euo pipefail
 INPUT=$(cat)
 CMD=$(echo "$INPUT" | jq -r '.tool_input.command // ""' 2>/dev/null || echo "")
 
-# Match `git push` only when the WHOLE command starts with it (after optional
-# whitespace). This avoids false-positives from `git push` appearing as text
-# inside arguments (e.g. `gh pr create --body "see git push docs"`) or inside
-# loop strings (e.g. `for x in 'cd /; git push'; do ...`).
+# Fire on `git push` at command start OR after a shell chain operator
+# (`;` `&&` `||` `|`). Catches the chained pattern (e.g. `git commit && git push`)
+# which is genuinely common — agents are heavily inclined to chain.
 #
-# Trade-off: chained pushes like `git add . && git push` won't trigger. In
-# practice we push as a standalone command, so this is acceptable.
-if [[ ! "$CMD" =~ ^[[:space:]]*git[[:space:]]+push([[:space:]]|$) ]]; then
+# Trade-off: false-positives on text containing `&& git push` or `; git push`
+# inside PR bodies, heredocs, or test strings. Harmless reminders; better to
+# over-fire than miss a real push.
+if ! echo "$CMD" | grep -qE '(^[[:space:]]*git[[:space:]]+push([[:space:]]|$))|([;&|]+[[:space:]]*git[[:space:]]+push([[:space:]]|$))'; then
   exit 0
 fi
 
