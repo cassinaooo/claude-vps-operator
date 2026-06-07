@@ -14,7 +14,14 @@ set -euo pipefail
 INPUT=$(cat)
 CMD=$(echo "$INPUT" | jq -r '.tool_input.command // ""' 2>/dev/null || echo "")
 
-if [[ "$CMD" != *"git push"* ]]; then
+# Match `git push` only when the WHOLE command starts with it (after optional
+# whitespace). This avoids false-positives from `git push` appearing as text
+# inside arguments (e.g. `gh pr create --body "see git push docs"`) or inside
+# loop strings (e.g. `for x in 'cd /; git push'; do ...`).
+#
+# Trade-off: chained pushes like `git add . && git push` won't trigger. In
+# practice we push as a standalone command, so this is acceptable.
+if [[ ! "$CMD" =~ ^[[:space:]]*git[[:space:]]+push([[:space:]]|$) ]]; then
   exit 0
 fi
 
