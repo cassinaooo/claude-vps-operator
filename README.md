@@ -14,13 +14,18 @@ Three layers:
 - You reach the Operator session from your phone via claude.ai/code.
 
 **2. The GCP VPS**
-- Single Ubuntu 22.04 VM (`e2-standard-2`, 40 GB, `us-central1-a`).
-- SSH only via Google IAP tunnel — no public SSH port.
+- Single Ubuntu 22.04 VM (`e2-standard-4`, 40 GB, `us-central1-a`).
+- SSH via Google IAP tunnel by default; direct SSH from the operator works too because the default VPC firewall keeps `:22` open. Key-only auth.
 - Runs N **worker** Claude Code sessions, each a `claude remote-control`
   process under a systemd `--user` unit (`claude-worker-<name>.service`),
   one per project clone.
-- `claude`, `vercel`, `supabase`, `gh`, `gcloud`, `docker` (rootless),
-  `playwright` are pre-installed system-wide.
+- Each worker's memory dir is a **symlink to the canonical reader-app memory**
+  (single source of truth — no per-worker drift, no merge step needed).
+- A PostToolUse hook on `Bash` injects a cleanup-sweep reminder whenever a
+  worker runs `git push`. Push notifications fire to the paired Claude mobile
+  app on task completion.
+- `claude`, `vercel`, `supabase`, `gh`, `terraform`, `gcloud`, `docker`
+  (rootless), `playwright` are pre-installed system-wide.
 
 **3. The phone (the UX surface)**
 - Claude mobile app or claude.ai/code in a browser.
@@ -33,13 +38,20 @@ Three layers:
 | State | Where it lives | Survives VM destroy? |
 |---|---|---|
 | GitHub SSH key | `~/.ssh/id_ed25519` → GCS backup, restored at boot | Yes |
-| Project memory | `~/.claude/projects/*/memory/` → GCS backup | Yes |
+| Reader-app worker memory | `~/.claude/projects/-home-claude-projects-reader-app/memory/` → GCS backup | Yes |
+| **Operator memory** | `~/.claude/projects/-home-cassiano-claude-code-vps-operator/memory/` → private GitHub repo (`cassinaooo/claude-operator-memory`), auto-pushed by a PostToolUse hook on every Edit/Write | Yes |
 | CLI tokens (`gh`, `vercel`, `supabase`) | GCP Secret Manager → fetched at boot | Yes |
 | Claude OAuth token | `~/.claude/.credentials.json` | **No — `/login` after each recreate** |
 
 Workers need a fresh interactive OAuth session for the workspace trust
 dialog anyway, so the token isn't persisted. The `claude_credentials` secret
 was removed.
+
+## Secrets intake from phone (Syncthing)
+
+Sensitive values (API keys, `.env` snippets, etc.) reach the operator via **Syncthing** to `~/.claude-share/` instead of being pasted into the chat. Files use `KEY=value` format; the operator reads keys only (e.g., `grep -oE '^[A-Z_]+=' file.env`) and streams values through shell pipes directly into `gcloud secrets versions add --data-file=-`, so secret values never enter the conversation context.
+
+Setup: Syncthing installed as `<syncthing-service>.service`, web UI bound to the **Tailscale IP only** (`<tailscale-ip>:8384`), Android Syncthing app paired with the WSL box over the same tailnet.
 
 ## Operator skills
 
@@ -141,6 +153,30 @@ filesystem (e.g. `~/claude-code-vps-operator`).
 | "Start a worker for `<name>` from `<repo>`" | `/start-feature-worker` — clone, systemd unit, ready to receive prompts |
 | "Run the health battery via a real worker" | `/perform-vps-env-test-via-worker` — spawn probe worker, you paste prompt, results back |
 | "What's the VM status" | `gcloud compute instances describe …` via the Operator |
+
+## Hooks and automation
+
+PostToolUse hooks tighten the feedback loop on both sides of the system.
+
+**Operator (`~/.claude/settings.json`):**
+- `Edit|Write` → `scripts/sync-operator-memory.sh` (async). Every memory
+  edit auto-commits and pushes to the private repo
+  `cassinaooo/claude-operator-memory`. Laptop loss never loses memory.
+- `Bash` → `scripts/operator-post-push-sweep.sh`. After any `git push`,
+  injects a system reminder with the operator cleanup checklist
+  (README sweep, memory sweep, skill sweep, CI watch, PR thread reply).
+
+**Workers on the VPS (`~/.claude/settings.json` baked into `terraform/startup.sh`):**
+- `Bash` → `~/.local/share/claude-hooks/post-push-cleanup.sh`. After a
+  worker runs `git push`, injects the worker cleanup checklist (CI watch
+  until green, memory update, codebase sweep, UI re-screenshot via
+  Gemini, final commit + PR thread reply).
+- `agentPushNotifEnabled: true` — push notifications fire to the paired
+  Claude mobile app on long-task completion and decision points.
+
+Both push-side hooks use the same shape: PostToolUse on `Bash`, exit code
+2 + stderr surfaces as a system reminder to the agent. The agent then
+runs the sweep before declaring the work done.
 
 ## Worker permissions
 
@@ -258,12 +294,14 @@ For brand-new secret names that the VM needs to read, also add the name to `vm_s
 │                         # check-env scripts, settings.json, etc.
 └── scripts/              # bash glue invoked by the operator
     ├── ssh-vps.sh
-    ├── start-worker.sh
+    ├── start-worker.sh           # symlinks the worker's memory dir to canonical
     ├── stop-worker.sh
     ├── list-workers.sh
     ├── backup-vm-state.sh
-    ├── merge-worker-memories.sh
+    ├── merge-worker-memories.sh  # now a no-op safety net (symlinks share memory)
     ├── sync-secrets-sm-to-gh.sh  # SM → GH Actions one-way sync
+    ├── sync-operator-memory.sh   # PostToolUse hook (operator side, Edit/Write)
+    ├── operator-post-push-sweep.sh  # PostToolUse hook (operator side, Bash → git push)
     └── check-env.md      # source for the battery prompt (also embedded
                           # in startup.sh so workers find it at ~/check-env.md)
 ```
