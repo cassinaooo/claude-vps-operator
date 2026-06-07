@@ -24,9 +24,9 @@ variable "instance_name" {
 }
 
 variable "machine_type" {
-  description = "GCP machine type. e2-standard-2 (8 GB) fits Claude worker + Docker stack comfortably."
+  description = "GCP machine type. e2-standard-4 (4 vCPU / 16 GB) gives headroom for multiple concurrent workers + Docker stack."
   type        = string
-  default     = "e2-standard-2"
+  default     = "e2-standard-4"
 }
 
 variable "disk_size_gb" {
