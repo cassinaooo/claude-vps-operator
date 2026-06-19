@@ -55,6 +55,7 @@ locals {
     "SUPABASE_ACCESS_TOKEN",
     "GH_TOKEN",
     "GITHUB_SSH_KEY",
+    "SENTRY_DEBUG_TOKEN", # read-only Sentry token — worker log/error debugging
   ])
 }
 
@@ -102,6 +103,22 @@ resource "google_project_iam_member" "vps_aiplatform_user" {
   role       = "roles/aiplatform.user"
   member     = "serviceAccount:${google_service_account.claude_vps.email}"
   depends_on = [google_project_service.aiplatform]
+}
+
+# Read-only logging + Cloud Run — workers read aligner logs + deploy/revision
+# status for debugging. Agents prefer Sentry for structured log reading (see
+# worker memory project-log-access); these are the infra/deploy fallback.
+# Read-only: no write to logs or Cloud Run.
+resource "google_project_iam_member" "vps_logging_viewer" {
+  project = var.project_id
+  role    = "roles/logging.viewer"
+  member  = "serviceAccount:${google_service_account.claude_vps.email}"
+}
+
+resource "google_project_iam_member" "vps_run_viewer" {
+  project = var.project_id
+  role    = "roles/run.viewer"
+  member  = "serviceAccount:${google_service_account.claude_vps.email}"
 }
 
 # State backup bucket — stores claude OAuth credentials, project memory, and
