@@ -203,11 +203,29 @@ worker from doing damage to external systems:
 To adjust without redeploying: edit `~/.claude/settings.json` on the VM. For
 permanent changes, edit `terraform/startup.sh` and recreate the VM.
 
+### Service-account grants (read-only)
+
+The `claude-vps` SA is minimal by design but holds a few **read-only** grants so
+workers can debug:
+
+| Role | Why |
+|---|---|
+| `roles/aiplatform.user` | Call Gemini via Vertex AI |
+| `roles/logging.viewer` | Read Cloud Run / app logs (`gcloud logging read`) |
+| `roles/run.viewer` | Read Cloud Run service + deploy/revision status |
+| `secretAccessor` on `vm_secrets` | Read the worker CLI tokens (incl. `SENTRY_DEBUG_TOKEN`) |
+
+For **structured log/error reading, agents prefer Sentry** — the read-only
+`SENTRY_DEBUG_TOKEN` via the reader-app `/sentry-logs` skill, which resolves the
+token from Secret Manager *inside* the script (never surfaced to agent context).
+`gcloud logging`/`run` is the infra/deploy fallback. No write to logs, Cloud Run,
+or Sentry.
+
 ## Secret management
 
 **GCP Secret Manager (SM) is the source of truth.** GitHub Actions secrets are a sync target. All secrets use `SCREAMING_SNAKE_CASE` so the SM name == env var name == GH Actions secret name (no mental translation).
 
-### Inventory (15 total in SM)
+### Inventory (16 total in SM)
 
 | Secret | Consumers |
 |---|---|
@@ -216,6 +234,7 @@ permanent changes, edit `terraform/startup.sh` and recreate the VM.
 | `GH_TOKEN` | VM workers (for `gh` CLI) — **SM-only**, GH Actions has its built-in `GITHUB_TOKEN` |
 | `GITHUB_SSH_KEY` | VM workers (git clones over SSH) — **SM-only** |
 | `GOOGLE_CREDENTIALS` | GH Actions (terraform CI auth), VM workers (when running terraform locally) |
+| `SENTRY_DEBUG_TOKEN` | VM workers (read-only Sentry reading via `/sentry-logs`) — **SM-only** |
 | `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_SUPABASE_*` | App runtime |
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `AUTH_SECRET` | App runtime (auth.js / NextAuth) |
 | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | GH Actions (vercel CLI deploys) |
