@@ -174,6 +174,7 @@ fetch_to_env() {
 fetch_to_env VERCEL_TOKEN VERCEL_TOKEN
 fetch_to_env SUPABASE_ACCESS_TOKEN SUPABASE_ACCESS_TOKEN
 fetch_to_env GH_TOKEN GH_TOKEN
+fetch_to_env SENTRY_DEBUG_TOKEN SENTRY_DEBUG_TOKEN
 
 # SSH key for GitHub — stored as raw PEM in Secret Manager, not a token env var.
 key_data=$(curl -sf -H "Authorization: Bearer $SA_TOKEN" \
@@ -191,6 +192,25 @@ if [[ -n "$key_data" ]]; then
   echo ">>> Loaded GITHUB_SSH_KEY"
 else
   echo ">>> GITHUB_SSH_KEY: no version, skipped"
+fi
+
+# Sentry CLI for workers — read-only debug token. Agents prefer Sentry for
+# structured log reading (worker memory: project-log-access). Falls back to
+# gcloud logging/run (logging.viewer + run.viewer) for infra/deploy.
+sentry_tok=$(curl -sf -H "Authorization: Bearer $SA_TOKEN" \
+  "https://secretmanager.googleapis.com/v1/projects/$PROJECT_ID/secrets/SENTRY_DEBUG_TOKEN/versions/latest:access" \
+  2>/dev/null | jq -r '.payload.data // empty' | base64 -d 2>/dev/null || true)
+if [[ -n "$sentry_tok" ]]; then
+  mkdir -p "$HOME/.local/bin"
+  "$HOME/.local/bin/sentry-cli" --version >/dev/null 2>&1 || \
+    curl -sL https://sentry.io/get-cli/ | INSTALL_DIR="$HOME/.local/bin" bash >/dev/null 2>&1 || true
+  umask 077
+  printf '[auth]\ntoken=%s\n[defaults]\norg=<sentry-org>\nproject=reader-app\nurl=https://us.sentry.io\n' \
+    "$sentry_tok" > "$HOME/.sentryclirc"
+  chmod 600 "$HOME/.sentryclirc"
+  echo ">>> Configured sentry-cli (read-only)"
+else
+  echo ">>> SENTRY_DEBUG_TOKEN: no version, sentry-cli not configured"
 fi
 
 
