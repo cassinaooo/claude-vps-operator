@@ -42,6 +42,10 @@ Run the tests after each meaningful change. Run `npx tsc --noEmit` after each me
 ## Step 4 — Ship
 Once all tests pass, push the branch and open a PR with a clear description of what changed and why.
 
+**For any project with CI-built preview deploys (e.g. reader-app):** the PR description MUST **lead** (very top, before the summary) with:
+- the **stable per-branch preview URL** to hit for manual/preview validation, and
+- a one-line note that **Brave Shields must be DOWN** when validating — Brave blocks `*.sentry.io`, so client-side telemetry silently vanishes while server logs still flow (you'll think a feature is broken when it's just unlogged).
+
 After opening the PR, **wait for CI to go green before declaring done.** Watch the checks (`gh pr checks --watch` or poll with `gh run watch`). If any check fails, fix and re-push — do not call the work shipped until every required check is passing.
 
 ## Step 5 — Cleanup
