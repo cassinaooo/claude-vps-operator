@@ -303,6 +303,7 @@ locals {
     "SENTRY_CI_AUTH_TOKEN",
     "SENTRY_ORG",
     "SENTRY_PROJECT",
+    "MCP_AUTH_SECRET",
   ])
 }
 
