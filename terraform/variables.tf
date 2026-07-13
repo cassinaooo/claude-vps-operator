@@ -2,7 +2,7 @@ variable "project_id" {
   description = "GCP project ID"
   type        = string
   # Replace with your project ID. Run `gcloud projects list` to see options.
-  default     = "your-gcp-project-id"
+  default = "your-gcp-project-id"
 }
 
 variable "region" {
@@ -24,15 +24,15 @@ variable "instance_name" {
 }
 
 variable "machine_type" {
-  description = "GCP machine type. e2-standard-4 (4 vCPU / 16 GB) gives headroom for multiple concurrent workers + Docker stack."
+  description = "GCP machine type. n2-standard-4 (4 vCPU / 16 GB) — N2 (not E2) so nested virtualization works for Android emulation; headroom for concurrent workers + Docker stack."
   type        = string
-  default     = "e2-standard-4"
+  default     = "n2-standard-4"
 }
 
 variable "disk_size_gb" {
-  description = "Boot disk size in GB. 40 GB gives comfortable headroom for Docker image layer cache."
+  description = "Boot disk size in GB. 80 GB — doubled from 40 for Android SDK/emulator images + Docker layer cache headroom."
   type        = number
-  default     = 40
+  default     = 80
 }
 
 variable "ssh_user" {
