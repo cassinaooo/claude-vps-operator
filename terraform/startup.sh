@@ -27,6 +27,21 @@ fi
 
 apt-get install -y -qq git tmux htop jq ripgrep build-essential fail2ban gh lsof
 
+# --- KVM / nested virtualization (for Android emulation) ---
+# The instance is created with enable_nested_virtualization (N2 machine type),
+# which exposes VMX so /dev/kvm works inside the VM. Install the KVM userspace +
+# cpu-checker, and grant the worker user access via the kvm group so the Android
+# emulator can use hardware acceleration. The Android SDK/emulator/AVD itself is
+# installed on-demand by a worker (KVM-ready only, per operator choice).
+apt-get install -y -qq qemu-kvm cpu-checker libvirt-clients libvirt-daemon-system 2>/dev/null || \
+  apt-get install -y -qq qemu-kvm cpu-checker
+if [[ -e /dev/kvm ]]; then
+  echo ">>> KVM ready: $(kvm-ok 2>&1 | tail -1)"
+  # kvm group membership for $SSH_USER is granted later, after the user exists.
+else
+  echo ">>> WARN: /dev/kvm not present — nested virtualization may not be enabled on this instance"
+fi
+
 # --- Swap (2 GB) ---
 # Provides headroom during npm installs and build spikes.
 
@@ -222,6 +237,9 @@ chmod +x /usr/local/bin/refresh-cli-tokens
 # its unit before anyone logs in.
 
 loginctl enable-linger "$SSH_USER"
+
+# Grant KVM access now that the user exists (for the Android emulator's HW accel).
+[[ -e /dev/kvm ]] && usermod -aG kvm "$SSH_USER" 2>/dev/null || true
 
 USER_UID=$(id -u "$SSH_USER")
 for _ in $(seq 1 15); do
