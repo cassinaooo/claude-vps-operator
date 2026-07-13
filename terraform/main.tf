@@ -351,6 +351,12 @@ resource "google_compute_instance" "claude_vps" {
   zone         = var.zone
   tags         = ["claude-code"]
 
+  # Nested virtualization for Android emulation (KVM inside the VM). Requires an
+  # N2/C2/etc. machine type (NOT E2, which can't do nested virt) — see var.machine_type.
+  advanced_machine_features {
+    enable_nested_virtualization = true
+  }
+
   boot_disk {
     initialize_params {
       image = "ubuntu-os-cloud/ubuntu-2204-lts"
