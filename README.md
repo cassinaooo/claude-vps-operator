@@ -14,7 +14,7 @@ Three layers:
 - You reach the Operator session from your phone via claude.ai/code.
 
 **2. The GCP VPS**
-- Single Ubuntu 22.04 VM (`e2-standard-4`, 40 GB, `us-central1-a`).
+- Single Ubuntu 22.04 VM (`n2-standard-4`, 80 GB, `us-central1-a`) with nested virtualization enabled (KVM) for Android emulation.
 - SSH via Google IAP tunnel by default; direct SSH from the operator works too because the default VPC firewall keeps `:22` open. Key-only auth.
 - Runs N **worker** Claude Code sessions, each a `claude remote-control`
   process under a systemd `--user` unit (`claude-worker-<name>.service`),
