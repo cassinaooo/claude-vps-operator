@@ -23,6 +23,9 @@ bash /home/cassiano/claude-code-vps-operator/scripts/start-worker.sh <worker-nam
 **Branch:** `feature/<BRANCH>`
 **Task:** <FEATURE>
 
+## Shared environment
+There may be **other agents working in this box** at the same time. Be mindful of this when killing "stray servers" or processes in general — what looks stray may be another worker's dev server, port, container, or job. Only kill things you started; scope your own ports/servers rather than clearing everything, and never blanket-kill by name/port without checking it's yours.
+
 ## Step 1 — Understand
 Read any project memory files in `~/.claude/projects/-home-claude-projects-<repo-name>/memory/` that look relevant (especially anything pointed at above).
 
