@@ -25,7 +25,8 @@ Three layers:
   worker runs `git push`. Push notifications fire to the paired Claude mobile
   app on task completion.
 - `claude`, `vercel`, `supabase`, `gh`, `terraform`, `gcloud`, `docker`
-  (rootless), `playwright` are pre-installed system-wide.
+  (rootless), `playwright`, `qemu-kvm` (KVM for Android emulation) are
+  pre-installed system-wide.
 
 **3. The phone (the UX surface)**
 - Claude mobile app or claude.ai/code in a browser.
