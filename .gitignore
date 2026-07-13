@@ -10,3 +10,6 @@ secrets.json
 
 # Local Claude Code working files
 .claude/local/
+
+# stray command logs
+*.log
