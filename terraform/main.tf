@@ -56,6 +56,11 @@ locals {
     "GH_TOKEN",
     "GITHUB_SSH_KEY",
     "SENTRY_DEBUG_TOKEN", # read-only Sentry token — worker log/error debugging
+    # Stripe restricted keys for agents. Workers get ONLY these — full-access
+    # sandbox + read-only prod. The raw STRIPE_PROD_* keys are deliberately
+    # NOT in this set: the VM SA must never be able to read them.
+    "STRIPE_AGENT_SANDBOX_TOKEN",
+    "STRIPE_AGENT_PROD_TOKEN",
   ])
 }
 
@@ -309,6 +314,8 @@ locals {
     "STRIPE_SANDBOX_SECRET_KEY",
     "STRIPE_PROD_PUBLISHABLE_KEY",
     "STRIPE_PROD_SECRET_KEY",
+    "STRIPE_SANDBOX_WEBHOOK_SECRET",
+    "STRIPE_PROD_WEBHOOK_SECRET",
   ])
 }
 
