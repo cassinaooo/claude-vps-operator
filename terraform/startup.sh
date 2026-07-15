@@ -207,6 +207,9 @@ fetch_to_env SENTRY_DEBUG_TOKEN SENTRY_DEBUG_TOKEN
 # The raw STRIPE_PROD_* keys are intentionally NOT readable by the VM SA.
 fetch_to_env STRIPE_AGENT_SANDBOX_TOKEN STRIPE_AGENT_SANDBOX_TOKEN
 fetch_to_env STRIPE_AGENT_PROD_TOKEN STRIPE_AGENT_PROD_TOKEN
+# PostHog restricted keys for agents — full dev+preview, read-only prod.
+fetch_to_env POSTHOG_AGENT_DEV_PREVIEW_TOKEN POSTHOG_AGENT_DEV_PREVIEW_TOKEN
+fetch_to_env POSTHOG_AGENT_PROD_TOKEN POSTHOG_AGENT_PROD_TOKEN
 
 # SSH key for GitHub — stored as raw PEM in Secret Manager, not a token env var.
 key_data=$(curl -sf -H "Authorization: Bearer $SA_TOKEN" \
