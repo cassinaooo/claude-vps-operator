@@ -240,6 +240,7 @@ or Sentry.
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `AUTH_SECRET` | App runtime (auth.js / NextAuth) |
 | `STRIPE_SANDBOX_*`, `STRIPE_PROD_*` (publishable + secret + webhook secret each) | App runtime payments — sandbox for dev/preview, prod for production; readable by the app terraform CI SA, **not** by the VM SA |
 | `STRIPE_AGENT_SANDBOX_TOKEN`, `STRIPE_AGENT_PROD_TOKEN` | VM workers — Stripe **restricted keys** (full sandbox / read-only prod), the only Stripe credentials workers can reach; in `vm_secrets`, loaded into tokens.env at boot |
+| `POSTHOG_AGENT_DEV_PREVIEW_TOKEN`, `POSTHOG_AGENT_PROD_TOKEN` | VM workers — PostHog **restricted keys** (full dev+preview / read-only prod); in `vm_secrets`, loaded into tokens.env at boot |
 | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | GH Actions (vercel CLI deploys) |
 
 The `terraform/main.tf` `vm_secrets` set lists the ones the VM SA (`claude-vps`) has IAM read access to. The terraform SA (`terraform@`) has its own narrow grant on `GOOGLE_CREDENTIALS`.
