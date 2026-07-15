@@ -61,6 +61,10 @@ locals {
     # NOT in this set: the VM SA must never be able to read them.
     "STRIPE_AGENT_SANDBOX_TOKEN",
     "STRIPE_AGENT_PROD_TOKEN",
+    # PostHog restricted keys for agents — full dev+preview, read-only prod.
+    # Containers pre-existed (created out-of-band); imported into state.
+    "POSTHOG_AGENT_DEV_PREVIEW_TOKEN",
+    "POSTHOG_AGENT_PROD_TOKEN",
   ])
 }
 
