@@ -304,6 +304,11 @@ locals {
     "SENTRY_ORG",
     "SENTRY_PROJECT",
     "MCP_AUTH_SECRET",
+    # Stripe payments — sandbox for dev/preview, prod for production.
+    "STRIPE_SANDBOX_PUBLISHABLE_KEY",
+    "STRIPE_SANDBOX_SECRET_KEY",
+    "STRIPE_PROD_PUBLISHABLE_KEY",
+    "STRIPE_PROD_SECRET_KEY",
   ])
 }
 
