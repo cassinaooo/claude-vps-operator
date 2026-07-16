@@ -210,6 +210,8 @@ fetch_to_env STRIPE_AGENT_PROD_TOKEN STRIPE_AGENT_PROD_TOKEN
 # PostHog restricted keys for agents — full dev+preview, read-only prod.
 fetch_to_env POSTHOG_AGENT_DEV_PREVIEW_TOKEN POSTHOG_AGENT_DEV_PREVIEW_TOKEN
 fetch_to_env POSTHOG_AGENT_PROD_TOKEN POSTHOG_AGENT_PROD_TOKEN
+# Cloudflare read-only token for agents — Zone Read + DNS Read, all zones.
+fetch_to_env CLOUDFLARE_AGENT_TOKEN CLOUDFLARE_AGENT_TOKEN
 
 # SSH key for GitHub — stored as raw PEM in Secret Manager, not a token env var.
 key_data=$(curl -sf -H "Authorization: Bearer $SA_TOKEN" \

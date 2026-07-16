@@ -20,6 +20,7 @@ REPO="cassinaooo/reader-app"
 EXCLUDE=(
   "GH_TOKEN"        # GH Actions has built-in GITHUB_TOKEN; this PAT is for VM workers using `gh` CLI
   "GITHUB_SSH_KEY"  # SSH key used by VM workers for git clones over ssh; GH Actions uses HTTPS
+  "CLOUDFLARE_OPERATOR_TOKEN"  # broad operator-only token; CI uses CLOUDFLARE_CI_TOKEN, agents CLOUDFLARE_AGENT_TOKEN
 )
 
 is_excluded() {

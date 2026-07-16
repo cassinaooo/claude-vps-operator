@@ -65,6 +65,11 @@ locals {
     # Containers pre-existed (created out-of-band); imported into state.
     "POSTHOG_AGENT_DEV_PREVIEW_TOKEN",
     "POSTHOG_AGENT_PROD_TOKEN",
+    # Cloudflare read-only token for agents (account token "claude-agent":
+    # Zone Read + DNS Read, all zones). CI uses CLOUDFLARE_CI_TOKEN (GH-only);
+    # the broad claude-operator token stays operator-side in SM, excluded
+    # from the GH sync. Container pre-existed; imported into state.
+    "CLOUDFLARE_AGENT_TOKEN",
   ])
 }
 
