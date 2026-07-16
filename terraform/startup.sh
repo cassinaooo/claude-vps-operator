@@ -85,6 +85,19 @@ elif command -v gcloud >/dev/null; then
   ln -sf "$(command -v gcloud)" /usr/local/bin/gcloud
 fi
 
+# --- Stripe CLI ---
+# Workers use it for payments work: sandbox testing and webhook routing
+# (`stripe listen --forward`) against preview deploys. Auth comes from the
+# STRIPE_AGENT_* restricted keys in tokens.env, not `stripe login`.
+if ! command -v stripe >/dev/null; then
+  curl -fsSL https://packages.stripe.dev/api/security/keypair/stripe-cli-gpg/public \
+    | gpg --dearmor -o /usr/share/keyrings/stripe.gpg
+  echo "deb [signed-by=/usr/share/keyrings/stripe.gpg] https://packages.stripe.dev/stripe-cli-debian-local stable main" \
+    > /etc/apt/sources.list.d/stripe.list
+  apt-get update -qq
+  apt-get install -y -qq stripe
+fi
+
 # --- Terraform ---
 # Workers occasionally edit .tf files for app-side infra. `terraform fmt` and
 # `terraform validate` locally catch syntax errors before CI does. HashiCorp's
@@ -190,6 +203,15 @@ fetch_to_env VERCEL_TOKEN VERCEL_TOKEN
 fetch_to_env SUPABASE_ACCESS_TOKEN SUPABASE_ACCESS_TOKEN
 fetch_to_env GH_TOKEN GH_TOKEN
 fetch_to_env SENTRY_DEBUG_TOKEN SENTRY_DEBUG_TOKEN
+# Stripe restricted keys for agents — full-access sandbox, read-only prod.
+# The raw STRIPE_PROD_* keys are intentionally NOT readable by the VM SA.
+fetch_to_env STRIPE_AGENT_SANDBOX_TOKEN STRIPE_AGENT_SANDBOX_TOKEN
+fetch_to_env STRIPE_AGENT_PROD_TOKEN STRIPE_AGENT_PROD_TOKEN
+# PostHog restricted keys for agents — full dev+preview, read-only prod.
+fetch_to_env POSTHOG_AGENT_DEV_PREVIEW_TOKEN POSTHOG_AGENT_DEV_PREVIEW_TOKEN
+fetch_to_env POSTHOG_AGENT_PROD_TOKEN POSTHOG_AGENT_PROD_TOKEN
+# Cloudflare read-only token for agents — Zone Read + DNS Read, all zones.
+fetch_to_env CLOUDFLARE_AGENT_TOKEN CLOUDFLARE_AGENT_TOKEN
 
 # SSH key for GitHub — stored as raw PEM in Secret Manager, not a token env var.
 key_data=$(curl -sf -H "Authorization: Bearer $SA_TOKEN" \

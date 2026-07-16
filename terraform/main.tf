@@ -56,6 +56,20 @@ locals {
     "GH_TOKEN",
     "GITHUB_SSH_KEY",
     "SENTRY_DEBUG_TOKEN", # read-only Sentry token — worker log/error debugging
+    # Stripe restricted keys for agents. Workers get ONLY these — full-access
+    # sandbox + read-only prod. The raw STRIPE_PROD_* keys are deliberately
+    # NOT in this set: the VM SA must never be able to read them.
+    "STRIPE_AGENT_SANDBOX_TOKEN",
+    "STRIPE_AGENT_PROD_TOKEN",
+    # PostHog restricted keys for agents — full dev+preview, read-only prod.
+    # Containers pre-existed (created out-of-band); imported into state.
+    "POSTHOG_AGENT_DEV_PREVIEW_TOKEN",
+    "POSTHOG_AGENT_PROD_TOKEN",
+    # Cloudflare read-only token for agents (account token "claude-agent":
+    # Zone Read + DNS Read, all zones). CI uses CLOUDFLARE_CI_TOKEN (GH-only);
+    # the broad claude-operator token stays operator-side in SM, excluded
+    # from the GH sync. Container pre-existed; imported into state.
+    "CLOUDFLARE_AGENT_TOKEN",
   ])
 }
 
@@ -309,6 +323,8 @@ locals {
     "STRIPE_SANDBOX_SECRET_KEY",
     "STRIPE_PROD_PUBLISHABLE_KEY",
     "STRIPE_PROD_SECRET_KEY",
+    "STRIPE_SANDBOX_WEBHOOK_SECRET",
+    "STRIPE_PROD_WEBHOOK_SECRET",
   ])
 }
 
