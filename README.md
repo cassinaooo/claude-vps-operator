@@ -238,6 +238,7 @@ or Sentry.
 | `SENTRY_DEBUG_TOKEN` | VM workers (read-only Sentry reading via `/sentry-logs`) — **SM-only** |
 | `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`, `SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_SUPABASE_*` | App runtime |
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `AUTH_SECRET` | App runtime (auth.js / NextAuth) |
+| `STRIPE_SANDBOX_*`, `STRIPE_PROD_*` (publishable + secret each) | App runtime payments — sandbox for dev/preview, prod for production; readable by the app terraform CI SA |
 | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | GH Actions (vercel CLI deploys) |
 
 The `terraform/main.tf` `vm_secrets` set lists the ones the VM SA (`claude-vps`) has IAM read access to. The terraform SA (`terraform@`) has its own narrow grant on `GOOGLE_CREDENTIALS`.
