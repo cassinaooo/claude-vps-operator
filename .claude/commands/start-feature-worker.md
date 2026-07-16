@@ -42,6 +42,8 @@ Write Vitest tests (API/unit) and/or Playwright tests (UI) that assert the desir
 ## Step 3 — Implement
 Run the tests after each meaningful change. Run `npx tsc --noEmit` after each meaningful change too (Vercel build is the only thing that catches tsc errors otherwise). **Commit after each logical step** — don't accumulate everything into one commit.
 
+**Migration PR first:** if the work needs database schema changes, put the migration in its own separate PR and get it merged before the feature PR — the migration is applied to production ahead of the feature landing, and the preview environment database keeps working for the feature branch.
+
 ## Step 4 — Ship
 Once all tests pass, push the branch and open a PR with a clear description of what changed and why.
 
