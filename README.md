@@ -276,8 +276,10 @@ For brand-new secret names that the VM needs to read, also add the name to `vm_s
 
 - **Health battery**: 13 checks at `~/.check-env/check-N.sh`, each invoked as
   `bash ~/.check-env/check-N.sh` (single command, pre-approved). Runnable
-  either locally via `claude -p` (`/perform-vps-env-test`) or inside a real
-  worker session (`/perform-vps-env-test-via-worker`). Check 13 spawns a
+  either locally via `claude -p --permission-mode bypassPermissions`
+  (`/perform-vps-env-test` — must match the systemd worker mode, else headless
+  runs deny every check) or inside a real worker session
+  (`/perform-vps-env-test-via-worker`). Check 13 spawns a
   separate `claude -p` to verify the deny list is runtime-enforced even
   under bypassPermissions.
 
