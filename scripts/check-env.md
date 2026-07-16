@@ -66,7 +66,7 @@ Expected: directories present for each active project.
 ```bash
 bash ~/.check-env/check-10.sh
 ```
-Expected: allow >= 120, deny >= 20, all 11 spot-checks PASS.
+Expected: deny >= 20, critical deny rules present, all worker units pass --permission-mode bypassPermissions. (No allow list — workers run under bypass; the deny list is the enforcement layer.)
 
 ## 11. Worker skill integrity
 ```bash
