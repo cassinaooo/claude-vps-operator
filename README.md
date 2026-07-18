@@ -42,6 +42,7 @@ Three layers:
 | Reader-app worker memory | `~/.claude/projects/-home-claude-projects-reader-app/memory/` → GCS backup | Yes |
 | **Operator memory** | `~/.claude/projects/-home-cassiano-claude-code-vps-operator/memory/` → private GitHub repo (`cassinaooo/claude-operator-memory`), auto-pushed by a PostToolUse hook on every Edit/Write | Yes |
 | CLI tokens (`gh`, `vercel`, `supabase`) | GCP Secret Manager → fetched at boot | Yes |
+| Worker session transcripts | GCS `session-transcripts-*.tar.gz` (written by `backup-vm-state.sh`) | **Reference only — archived on every backup, NEVER restored to a VM** (restored session history skips the workspace-trust dialog, which breaks remote-control) |
 | Claude OAuth token | `~/.claude/.credentials.json` | **No — `/login` after each recreate** |
 
 Workers need a fresh interactive OAuth session for the workspace trust

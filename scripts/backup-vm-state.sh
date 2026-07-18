@@ -41,3 +41,26 @@ gcloud storage cp "$ARCHIVE" "$BUCKET/$(basename "$ARCHIVE")"
 
 rm -f "$ARCHIVE"
 echo ">>> Backup complete: $BUCKET/vm-state-latest.tar.gz"
+
+# --- Session transcripts (REFERENCE ONLY — never restored) ---
+# Worker session JSONLs are archived separately so past prompts/conversations
+# can be recovered later. Deliberately NOT part of vm-state-latest.tar.gz:
+# startup.sh restores that archive into $HOME, and restored session history
+# makes Claude skip the workspace-trust dialog, which breaks remote-control.
+# This archive is write-only history; nothing ever restores it to a VM.
+# Non-fatal: a failure here must never block the destroy flow.
+(
+  set +e
+  SESS_ARCHIVE=/tmp/session-transcripts-$(date +%Y%m%d-%H%M%S).tar.gz
+  SESS_FILES=$(find "$HOME/.claude/projects" -maxdepth 2 -name '*.jsonl' -type f 2>/dev/null)
+  if [[ -n "$SESS_FILES" ]]; then
+    tar czf "$SESS_ARCHIVE" -C "$HOME" --ignore-failed-read \
+      $(echo "$SESS_FILES" | sed "s|^$HOME/||") 2>/dev/null
+    gcloud storage cp "$SESS_ARCHIVE" "$BUCKET/$(basename "$SESS_ARCHIVE")" \
+      && echo ">>> Session transcripts archived: $BUCKET/$(basename "$SESS_ARCHIVE")" \
+      || echo ">>> WARN: session transcript upload failed (non-fatal)"
+    rm -f "$SESS_ARCHIVE"
+  else
+    echo ">>> No session transcripts found to archive."
+  fi
+) || true
