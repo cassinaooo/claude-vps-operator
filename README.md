@@ -267,6 +267,31 @@ bash scripts/mac-link-worker.sh <clone-path>     # once per clone
   session was launched, direnv only covers shells. Both files go in
   `.git/info/exclude`. Re-run after a token refresh to re-render.
 
+## Mac operator mode
+
+The operator itself can also run on a Mac (counterpart to worker mode above):
+
+```bash
+bash scripts/mac-operator-bootstrap.sh   # from inside an operator repo clone
+```
+
+- Deps: terraform, gh, jq, node/claude (brew). The operator uses **your owner
+  gcloud identity** — full access by design, no impersonation.
+- VPS SSH: fetches the shared `claude_gcp` key (SM secret
+  `OPERATOR_VPS_SSH_KEY`, falling back to the Syncthing share) and appends the
+  `claude-vps` host block to `~/.ssh/config`. Both hosts hold the SAME keypair
+  so it doesn't matter which machine ran the terraform apply that injected it.
+- Memory: clones `cassinaooo/claude-operator-memory` and symlinks the project
+  memory path at it. The sync hook is **multi-host aware** (pull-rebase before
+  push, hostname in commit messages); WSL and Mac converge through the remote.
+- Hooks are **project-scoped** in this repo's `.claude/settings.json` (paths
+  via `$CLAUDE_PROJECT_DIR`) — they apply on any host that clones the repo;
+  nothing lives in user-scope settings anymore.
+- `terraform/terraform.tfvars` is gitignored — copy it over (Syncthing) before
+  applying terraform from the Mac, or defaults silently apply.
+- **One operator at a time**: memory syncs through git, session context does
+  not. Don't drive conflicting VPS operations from both hosts concurrently.
+
 ## Secret management
 
 **GCP Secret Manager (SM) is the source of truth.** GitHub Actions secrets are a sync target. All secrets use `SCREAMING_SNAKE_CASE` so the SM name == env var name == GH Actions secret name (no mental translation).
