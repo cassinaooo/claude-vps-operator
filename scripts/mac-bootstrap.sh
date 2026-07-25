@@ -14,8 +14,7 @@ set -euo pipefail
 
 PROJECT_ID="reader-app-496702"
 SA="claude-vps@${PROJECT_ID}.iam.gserviceaccount.com"
-BUCKET="gs://${PROJECT_ID}-vps-backups"
-CANON_MEM="$HOME/.claude-worker-memory/reader-app"
+# (No BUCKET/CANON_MEM anymore — worker memory is in-repo since PR #270.)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # --- 1. Dependencies (brew + npm) -------------------------------------------
@@ -52,24 +51,10 @@ gcloud iam service-accounts add-iam-policy-binding "$SA" \
 # --- 3. Secrets → tokens.env (same path/format as the VPS) -------------------
 bash "$SCRIPT_DIR/mac-refresh-cli-tokens.sh"
 
-# --- 4. Worker memory snapshot (READ-MOSTLY) ---------------------------------
-# Pulls the canonical reader-app worker memory out of the VPS backup archive.
-# The Mac copy is a read-mostly mirror: re-run bootstrap to refresh it, and
-# NEVER push it back — backup-vm-state.sh on the VPS owns vm-state-latest.tar.gz
-# and two writers would clobber each other.
-echo ">>> Pulling worker memory snapshot..."
-TMPD=$(mktemp -d)
-gcloud storage cp "$BUCKET/vm-state-latest.tar.gz" "$TMPD/" \
-  --impersonate-service-account="$SA"
-tar -xzf "$TMPD/vm-state-latest.tar.gz" -C "$TMPD" \
-  ".claude/projects/-home-claude-projects-reader-app/memory" 2>/dev/null \
-  || echo ">>> WARN: no reader-app memory dir in archive."
-if [[ -d "$TMPD/.claude/projects/-home-claude-projects-reader-app/memory" ]]; then
-  mkdir -p "$CANON_MEM"
-  rsync -a --delete "$TMPD/.claude/projects/-home-claude-projects-reader-app/memory/" "$CANON_MEM/"
-  echo ">>> Memory: $CANON_MEM ($(ls "$CANON_MEM" | wc -l | tr -d ' ') files)"
-fi
-rm -rf "$TMPD"
+# --- 4. Worker memory ----------------------------------------------------------
+# Nothing to pull: memory is branch-versioned IN each repo (.claude/memory/,
+# reader-app PR #270) and arrives by cloning. mac-link-worker.sh points the
+# Claude project dir at the clone's own copy.
 
 # --- 5. Post-push cleanup hook (same content as the VPS) ---------------------
 HOOK_DIR="$HOME/.local/share/claude-hooks"
@@ -91,8 +76,9 @@ You just pushed. Before declaring this work done, run the cleanup sweep:
 
 2. **Memory sweep.** If this work surfaced a new convention, gotcha, or
    design decision future workers should know, add or extend the relevant
-   `project-*.md` or `feedback-*.md` in the linked memory dir for this repo.
-   Don't duplicate; only add what is genuinely new.
+   `project-*.md` or `feedback-*.md` in `.claude/memory/` in your clone and
+   COMMIT it to your branch — memory rides your PR and is reviewed like
+   code. Don't duplicate; only add what is genuinely new.
 
 3. **Codebase sweep.** Grep for stale references to anything you renamed
    or removed. Update README, docs, comments. `npx tsc --noEmit` must be
