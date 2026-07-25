@@ -314,6 +314,8 @@ bash scripts/mac-operator-bootstrap.sh   # from inside an operator repo clone
 | `CLOUDFLARE_CI_TOKEN` | GH Actions — terraform DNS/zone management (account token `claude-ci`: Zone+DNS read/write, all zones) |
 | `CLOUDFLARE_AGENT_TOKEN` | VM workers — read-only DNS/zone debugging (account token `claude-agent`); in `vm_secrets` |
 | `CLOUDFLARE_OPERATOR_TOKEN` | Operator only — broad account token `claude-operator`; **SM-only, excluded from GH sync** |
+| `CLOUDFLARE_EMAIL_ROUTING_TOKEN` | Operator only — account token `claude-email-routing` (Email Routing addresses/rules + DNS write; the settings/enable endpoints reject ALL account tokens); **SM-only, excluded from GH sync** |
+| `OPERATOR_VPS_SSH_KEY` | Operator machines only — the shared `claude_gcp` private key for SSH-ing the VPS as the claude user (fetched by `mac-operator-bootstrap.sh`); owner-only IAM, **SM-only, excluded from GH sync** |
 | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | GH Actions (vercel CLI deploys) |
 
 The `terraform/main.tf` `vm_secrets` set lists the ones the VM SA (`claude-vps`) has IAM read access to. The terraform SA (`terraform@`) has its own narrow grant on `GOOGLE_CREDENTIALS`.
