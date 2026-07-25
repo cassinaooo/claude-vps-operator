@@ -205,6 +205,19 @@ worker from doing damage to external systems:
 To adjust without redeploying: edit `~/.claude/settings.json` on the VM. For
 permanent changes, edit `terraform/startup.sh` and recreate the VM.
 
+### PATH shims (guardrails the deny list can't express)
+
+Some damage is a **side effect of allowed commands**, not a blockable pattern.
+For those, `startup.sh` replaces the CLI entrypoint with a shim in
+`/usr/local/bin` (shell aliases don't exist in workers' non-interactive Bash
+calls — the guard must live where the command resolves):
+
+- **`vercel`** — refuses to run unless the cwd (or an ancestor) has
+  `.vercel/project.json`. An unlinked run auto-creates a NEW Vercel project
+  named after the directory (the 2026-07-25 stray `agent-skills` project).
+  Allowlisted link-free commands: `--version`/`-v`/`help`/`whoami`/`login`/
+  `logout`. Escape hatch: `VERCEL_ALLOW_UNLINKED=1`.
+
 ### Service-account grants (read-only)
 
 The `claude-vps` SA is minimal by design but holds a few **read-only** grants so
