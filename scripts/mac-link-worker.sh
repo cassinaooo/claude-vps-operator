@@ -8,8 +8,9 @@
 #
 # What it wires:
 #   1. Memory symlink — Claude derives its project dir from the clone's
-#      absolute path; we link that dir's memory/ to the canonical local
-#      mirror, same trick the VPS uses (no per-clone drift).
+#      absolute path; we link that dir's memory/ to the clone's own
+#      .claude/memory (branch-versioned in-repo memory, reader-app PR #270).
+#      Memory edits ride the branch and get reviewed in its PR, like code.
 #   2. .envrc (direnv) — your own terminal gets tokens.env + gcloud
 #      impersonation + the worker SSH key when you cd in.
 #   3. .claude/settings.local.json — the same env RENDERED INLINE, plus the
@@ -26,23 +27,23 @@ CLONE="$(cd "$CLONE" && pwd)"
 
 PROJECT_ID="reader-app-496702"
 SA="claude-vps@${PROJECT_ID}.iam.gserviceaccount.com"
-CANON_MEM="$HOME/.claude-worker-memory/reader-app"
 TOKENS_FILE="$HOME/.config/claude-vps/tokens.env"
 WORKER_KEY="$HOME/.ssh/id_worker_ed25519"
 HOOK="$HOME/.local/share/claude-hooks/post-push-cleanup.sh"
 
 [[ -f "$TOKENS_FILE" ]] || { echo "No $TOKENS_FILE — run mac-bootstrap.sh first."; exit 1; }
-[[ -d "$CANON_MEM" ]] || { echo "No $CANON_MEM — run mac-bootstrap.sh first."; exit 1; }
 
-# --- 1. Memory symlink --------------------------------------------------------
+# --- 1. Memory symlink (→ the clone's own in-repo memory) ----------------------
+REPO_MEM="$CLONE/.claude/memory"
+mkdir -p "$REPO_MEM"   # covers clones of branches that predate the memory dir
 MANGLED=$(echo "$CLONE" | tr '/.' '--')
 PROJ_DIR="$HOME/.claude/projects/$MANGLED"
 mkdir -p "$PROJ_DIR"
 if [[ -d "$PROJ_DIR/memory" && ! -L "$PROJ_DIR/memory" ]]; then
   echo ">>> WARN: $PROJ_DIR/memory exists as a real dir — leaving it alone."
 else
-  ln -sfn "$CANON_MEM" "$PROJ_DIR/memory"
-  echo ">>> Memory linked: $PROJ_DIR/memory → $CANON_MEM"
+  ln -sfn "$REPO_MEM" "$PROJ_DIR/memory"
+  echo ">>> Memory linked: $PROJ_DIR/memory → $REPO_MEM (in-repo, branch-versioned)"
 fi
 
 # --- 2. .envrc for human shells ------------------------------------------------

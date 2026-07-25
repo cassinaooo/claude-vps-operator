@@ -2,40 +2,33 @@ Destroy the VPS VM while preserving secrets and GCS state.
 
 Steps (run from /home/cassiano/claude-code-vps-operator/terraform/):
 
-1. Merge all worker memories into the canonical project memory, then back up.
+1. Check for unpushed worker memory/code, then back up (SSH key + session
+   transcripts only — worker memory is branch-versioned IN each repo since
+   reader-app PR #270; its durability is `git push`, not this backup).
 
-   The operator repo is **not** cloned on the VM, so these scripts must be
-   copied over before they can run. Do NOT rely on `~/claude-code-vps-operator/...`
-   paths existing on the VM — they don't, and a missing script fails silently,
-   which would destroy the box with today's memory un-backed-up.
+   The operator repo is **not** cloned on the VM, so the script must be
+   copied over before it can run.
 
 ```bash
-# Copy the scripts to the VM (the operator repo is not cloned there).
+# Warn (don't block) about clones with uncommitted or unpushed work — that's
+# the only state that still dies with the box. Report findings to the user
+# and let them decide; code and memory ride the same branches now.
+bash /home/cassiano/claude-code-vps-operator/scripts/ssh-vps.sh "bash -l -c '
+  for d in /home/claude/projects/*/; do
+    [ -d \"\$d/.git\" ] || continue
+    S=\$(cd \"\$d\" && git status --porcelain 2>/dev/null | head -5)
+    U=\$(cd \"\$d\" && git log --branches --not --remotes --oneline 2>/dev/null | head -5)
+    [ -n \"\$S\$U\" ] && echo \"UNPUSHED WORK in \$d:\" && echo \"\$S\" && echo \"\$U\"
+  done; true
+'" 2>&1
+
+# Copy the backup script to the VM and run it.
 scp -o StrictHostKeyChecking=accept-new \
-  /home/cassiano/claude-code-vps-operator/scripts/merge-worker-memories.sh \
   /home/cassiano/claude-code-vps-operator/scripts/backup-vm-state.sh \
   claude-vps:/tmp/
-
-# Merge is best-effort (worker memory dirs are symlinks to one canonical, so
-# this is usually a no-op); the backup is REQUIRED.
-bash /home/cassiano/claude-code-vps-operator/scripts/ssh-vps.sh \
-  "bash -l -c 'bash /tmp/merge-worker-memories.sh 2>&1'" 2>&1 || true
 bash /home/cassiano/claude-code-vps-operator/scripts/ssh-vps.sh \
   "bash -l -c 'bash /tmp/backup-vm-state.sh 2>&1'" 2>&1
 ```
-
-   **Fail-closed: verify the backup actually landed in GCS before destroying.**
-   The canonical worker memory on the VM is not git-backed — GCS is the only
-   copy a recreated box restores from. Confirm the archive is fresh (timestamp
-   from this run) and contains the memory dir; if not, STOP and do not destroy.
-```bash
-bash /home/cassiano/claude-code-vps-operator/scripts/ssh-vps.sh "bash -l -c '
-  gcloud storage ls -l gs://reader-app-496702-vps-backups/vm-state-latest.tar.gz
-  gcloud storage cat gs://reader-app-496702-vps-backups/vm-state-latest.tar.gz 2>/dev/null \
-    | tar tz 2>/dev/null | grep -c \"reader-app/memory/\"
-'" 2>&1
-```
-   The grep count must be > 0 and the listed timestamp must match this run.
 
 2. Destroy only the VM and firewall — do NOT destroy secrets (prevent_destroy is set):
 ```bash
@@ -54,4 +47,4 @@ ssh-keygen -f ~/.ssh/known_hosts -R claude-code-vps 2>/dev/null || true
 gcloud compute instances list --project=reader-app-496702
 ```
 
-Report success or any errors.
+Report success or any errors — including any UNPUSHED WORK findings from step 1.
