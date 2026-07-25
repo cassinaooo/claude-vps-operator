@@ -21,6 +21,8 @@ EXCLUDE=(
   "GH_TOKEN"        # GH Actions has built-in GITHUB_TOKEN; this PAT is for VM workers using `gh` CLI
   "GITHUB_SSH_KEY"  # SSH key used by VM workers for git clones over ssh; GH Actions uses HTTPS
   "CLOUDFLARE_OPERATOR_TOKEN"  # broad operator-only token; CI uses CLOUDFLARE_CI_TOKEN, agents CLOUDFLARE_AGENT_TOKEN
+  "CLOUDFLARE_EMAIL_ROUTING_TOKEN"  # operator-only (email routing setup); CI has no email concerns
+  "OPERATOR_VPS_SSH_KEY"  # private SSH key for the claude user on the VPS (Mac operator bootstrap); never CI's business
 )
 
 is_excluded() {
