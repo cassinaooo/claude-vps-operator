@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Operator-side cleanup sweep reminder.
 #
-# Wired as a PostToolUse hook in ~/.claude/settings.json on the operator
-# machine. Fires after every Bash tool call; only does anything if the
-# command was a git push. Exits with code 2 + stderr so the operator (me)
-# sees a system reminder with the sweep checklist.
+# Wired as a PostToolUse hook in this repo's .claude/settings.json (project
+# scope — applies on any host that clones the repo). Fires after every Bash
+# tool call; only does anything if the command was a git push. Exits with
+# code 2 + stderr so the operator (me) sees a system reminder with the
+# sweep checklist.
 #
 # Mirrors the worker-side post-push-cleanup.sh on the VPS, but tailored to
 # operator-side concerns (README, skills, operator memory).
@@ -37,8 +38,8 @@ You just pushed on the operator side. Run the operator sweep before declaring do
    management, Worker permissions, Gotchas, Layout) or a new section.
 
 3. **Memory sweep**: did this surface a new convention, gotcha, or design
-   decision for operator-side work? Add or extend a memory file at
-   ~/.claude/projects/-home-cassiano-claude-code-vps-operator/memory/.
+   decision for operator-side work? Add or extend a memory file in the
+   operator memory dir (this project's Claude memory path — git-backed).
    Don't duplicate; only add what's genuinely new. The auto-backup hook
    pushes the memory repo on each Edit/Write — no manual push needed.
 
