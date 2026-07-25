@@ -238,6 +238,8 @@ or Sentry.
 
 ## Mac worker mode (local, no systemd)
 
+> Step-by-step user guide for both Mac modes: [`docs/MAC-SETUP.md`](docs/MAC-SETUP.md).
+
 For closely-driven local sessions (VS Code + Claude Code extension) with the
 same dependencies, credentials, and memory as VPS workers — without the
 systemd/remote-control machinery. Directory-scoped: only linked clones get
