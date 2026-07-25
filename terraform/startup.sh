@@ -69,6 +69,43 @@ fi
 npm --userconfig /dev/null install -g --prefix /usr/local \
   @anthropic-ai/claude-code vercel supabase
 
+# --- vercel shim: refuse unlinked invocations ---
+# An unlinked `vercel` run auto-creates a NEW project named after the cwd
+# (bit us 2026-07-25: stray "agent-skills" project, git-connected to
+# reader-app, cleaned up by hand). The deny list can't catch this — project
+# creation is a side effect of otherwise-allowed commands. Replace the npm
+# symlink with a shim that requires .vercel/project.json in cwd/ancestors,
+# with a short allowlist for link-free commands (battery check-1 runs
+# `vercel --version`) and an explicit env override. Runs on every boot AFTER
+# the npm install above recreates the symlink; the symlink test keeps it
+# idempotent (a prior shim is a regular file and is left alone).
+if [[ -L /usr/local/bin/vercel ]]; then
+  REAL_VERCEL=$(readlink -f /usr/local/bin/vercel)
+  rm /usr/local/bin/vercel
+  cat > /usr/local/bin/vercel <<SHIM
+#!/usr/bin/env bash
+# Shim (terraform/startup.sh) — see comment there. Real CLI: $REAL_VERCEL
+case "\${1:-}" in
+  --version|-v|help|--help|whoami|login|logout) exec "$REAL_VERCEL" "\$@" ;;
+esac
+if [[ "\${VERCEL_ALLOW_UNLINKED:-}" != "1" ]]; then
+  d="\$PWD"
+  while :; do
+    [[ -f "\$d/.vercel/project.json" ]] && exec "$REAL_VERCEL" "\$@"
+    [[ "\$d" == "/" ]] && break
+    d=\$(dirname "\$d")
+  done
+  echo "vercel: BLOCKED — no .vercel/project.json in \$PWD or any ancestor." >&2
+  echo "Unlinked vercel runs auto-create a NEW Vercel project named after this directory." >&2
+  echo "Previews come from CI — you almost never need the vercel CLI here." >&2
+  echo "If you genuinely do: link first, or rerun with VERCEL_ALLOW_UNLINKED=1." >&2
+  exit 1
+fi
+exec "$REAL_VERCEL" "\$@"
+SHIM
+  chmod 755 /usr/local/bin/vercel
+fi
+
 # Playwright system dependencies — installed globally so workers can run
 # Playwright tests without needing sudo. Workers still run `npx playwright install`
 # per-project to get the browser binaries, but the OS libraries are pre-installed.
