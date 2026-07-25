@@ -19,8 +19,9 @@ Three layers:
 - Runs N **worker** Claude Code sessions, each a `claude remote-control`
   process under a systemd `--user` unit (`claude-worker-<name>.service`),
   one per project clone.
-- Each worker's memory dir is a **symlink to the canonical reader-app memory**
-  (single source of truth — no per-worker drift, no merge step needed).
+- Each worker's memory dir is a **symlink to its clone's in-repo memory**
+  (`.claude/memory/` in reader-app — branch-versioned; memory edits ride the
+  worker's feature PR and get reviewed like code; `main` is the vetted Memory).
 - A PostToolUse hook on `Bash` injects a cleanup-sweep reminder whenever a
   worker runs `git push`. Push notifications fire to the paired Claude mobile
   app on task completion.
@@ -39,7 +40,7 @@ Three layers:
 | State | Where it lives | Survives VM destroy? |
 |---|---|---|
 | GitHub SSH key | `~/.ssh/id_ed25519` → GCS backup, restored at boot | Yes |
-| Reader-app worker memory | `~/.claude/projects/-home-claude-projects-reader-app/memory/` → GCS backup | Yes |
+| Reader-app worker memory | **In-repo** at `.claude/memory/` (reader-app PR #270), branch-versioned per clone; `start-worker.sh` symlinks the Claude project dir to the clone's copy. Memory edits ride feature PRs and are reviewed like code; `main` is the vetted Memory | Yes — via `git push`, same as code. Unpushed memory dies with the box exactly like unpushed code (destroy skill warns) |
 | **Operator memory** | `~/.claude/projects/-home-cassiano-claude-code-vps-operator/memory/` → private GitHub repo (`cassinaooo/claude-operator-memory`), auto-pushed by a PostToolUse hook on every Edit/Write | Yes |
 | CLI tokens (`gh`, `vercel`, `supabase`) | GCP Secret Manager → fetched at boot | Yes |
 | Worker session transcripts | GCS `session-transcripts-*.tar.gz` (written by `backup-vm-state.sh`) | **Reference only — archived on every backup, NEVER restored to a VM** (restored session history skips the workspace-trust dialog, which breaks remote-control) |
@@ -62,12 +63,11 @@ In `.claude/commands/`:
 | Skill | Purpose |
 |---|---|
 | `/create-vps` | Provision the VM, wait for bootstrap, remind user to `/login` |
-| `/destroy-vps` | Back up memory + SSH key to GCS, destroy VM (secrets preserved by `prevent_destroy`) |
+| `/destroy-vps` | Warn about unpushed work, back up SSH key + session transcripts to GCS, destroy VM (secrets preserved by `prevent_destroy`) |
 | `/recreate-vps` | `/destroy-vps` + `/create-vps` + `/perform-vps-env-test` |
 | `/perform-vps-env-test` | Run the 13-check battery via `claude -p` on the VM |
 | `/perform-vps-env-test-via-worker` | Run the battery inside a real worker session (catches env issues the local battery misses) |
 | `/start-feature-worker` | Start a named worker and print a TDD prompt to paste into the session |
-| `/merge-worker-memories` | Merge all worker memory dirs into the canonical project memory (without destroying) |
 | `/sync-secrets` | One-way sync GCP Secret Manager → GitHub Actions secrets for `reader-app` |
 
 ## First-time setup
@@ -250,10 +250,8 @@ bash scripts/mac-link-worker.sh <clone-path>     # once per clone
 
 - **`mac-bootstrap.sh`** — brew/npm deps (node, claude, gh, stripe, supabase,
   direnv, tmux), grants your user `tokenCreator` on the `claude-vps` SA,
-  fetches tokens via `mac-refresh-cli-tokens.sh`, pulls the reader-app worker
-  memory snapshot from the GCS backup into `~/.claude-worker-memory/reader-app`
-  (**read-mostly mirror** — refresh by re-running bootstrap, never push back;
-  the VPS owns `vm-state-latest.tar.gz`), installs the post-push hook.
+  fetches tokens via `mac-refresh-cli-tokens.sh`, installs the post-push
+  hook. (No memory pull — memory is in-repo and arrives by cloning.)
 - **`mac-refresh-cli-tokens.sh`** — same nine agent tokens as the VPS
   `refresh-cli-tokens`, into the same `~/.config/claude-vps/tokens.env`, but
   fetched by **impersonating `claude-vps@`** instead of the metadata server.
@@ -261,8 +259,8 @@ bash scripts/mac-link-worker.sh <clone-path>     # once per clone
   raw prod keys the VPS SA is denied — fetching as the SA keeps the exact
   403/200 matrix. The GitHub key lands at `~/.ssh/id_worker_ed25519` (never
   the personal `id_ed25519`).
-- **`mac-link-worker.sh <clone>`** — memory symlink to the canonical mirror
-  (same pattern as the VPS), a `.envrc` for human shells (direnv), and a
+- **`mac-link-worker.sh <clone>`** — memory symlink to the clone's own
+  `.claude/memory` (same pattern as the VPS), a `.envrc` for human shells (direnv), and a
   rendered `.claude/settings.local.json` carrying the worker env inline plus
   the VPS deny list and post-push hook. The settings file is what makes
   **extension sessions** match — project settings apply no matter how the
@@ -321,10 +319,12 @@ For brand-new secret names that the VM needs to read, also add the name to `vm_s
   `.claude/settings.json`, dev-server port (random per-PWD hash), and Supabase
   port block (also per-PWD hash). Workers do not interfere with each other.
 
-- **Memory propagation**: on destroy, all worker memory directories are merged
-  into the canonical `~/.claude/projects/-home-claude-projects-<repo>/memory/`
-  and backed up to GCS. On `start-worker.sh`, new workers are seeded from the
-  canonical memory dir so they start with accumulated knowledge.
+- **Memory propagation**: memory is in-repo (`.claude/memory/`), so a new
+  worker starts with whatever its base branch carries (usually `main` = the
+  vetted Memory) and its own notes ride its feature PR. Cross-worker
+  propagation happens at merge + rebase, deliberately — unvetted notes from
+  in-flight work stay isolated on their branch. Unpushed memory dies with the
+  box exactly like unpushed code (the destroy skill warns about both).
 
 - **Health battery**: 13 checks at `~/.check-env/check-N.sh`, each invoked as
   `bash ~/.check-env/check-N.sh` (single command, pre-approved). Runnable
@@ -369,11 +369,10 @@ For brand-new secret names that the VM needs to read, also add the name to `vm_s
 │                         # check-env scripts, settings.json, etc.
 └── scripts/              # bash glue invoked by the operator
     ├── ssh-vps.sh
-    ├── start-worker.sh           # symlinks the worker's memory dir to canonical
+    ├── start-worker.sh           # symlinks the worker's memory dir to the clone's .claude/memory
     ├── stop-worker.sh
     ├── list-workers.sh
-    ├── backup-vm-state.sh
-    ├── merge-worker-memories.sh  # now a no-op safety net (symlinks share memory)
+    ├── backup-vm-state.sh        # SSH key + session transcripts (memory is in-repo)
     ├── sync-secrets-sm-to-gh.sh  # SM → GH Actions one-way sync
     ├── sync-operator-memory.sh   # PostToolUse hook (operator side, Edit/Write)
     ├── operator-post-push-sweep.sh  # PostToolUse hook (operator side, Bash → git push)

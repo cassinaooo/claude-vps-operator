@@ -78,7 +78,7 @@ Expected: PASS for all skill checks, or SKIP if no workers cloned.
 ```bash
 bash ~/.check-env/check-12.sh
 ```
-Expected: PASS for canonical memory + worker seeding, or SKIP if first boot.
+Expected: PASS for every worker memory symlink resolving into its clone's .claude/memory (in-repo memory), or SKIP if no clones yet.
 
 ## 13. Deny enforcement under bypassPermissions
 ```bash
