@@ -223,6 +223,39 @@ token from Secret Manager *inside* the script (never surfaced to agent context).
 `gcloud logging`/`run` is the infra/deploy fallback. No write to logs, Cloud Run,
 or Sentry.
 
+## Mac worker mode (local, no systemd)
+
+For closely-driven local sessions (VS Code + Claude Code extension) with the
+same dependencies, credentials, and memory as VPS workers — without the
+systemd/remote-control machinery. Directory-scoped: only linked clones get
+worker credentials; the rest of the Mac keeps the personal identity.
+
+```bash
+bash scripts/mac-bootstrap.sh                    # once per machine (idempotent)
+bash scripts/mac-link-worker.sh <clone-path>     # once per clone
+```
+
+- **`mac-bootstrap.sh`** — brew/npm deps (node, claude, gh, stripe, supabase,
+  direnv, tmux), grants your user `tokenCreator` on the `claude-vps` SA,
+  fetches tokens via `mac-refresh-cli-tokens.sh`, pulls the reader-app worker
+  memory snapshot from the GCS backup into `~/.claude-worker-memory/reader-app`
+  (**read-mostly mirror** — refresh by re-running bootstrap, never push back;
+  the VPS owns `vm-state-latest.tar.gz`), installs the post-push hook.
+- **`mac-refresh-cli-tokens.sh`** — same nine agent tokens as the VPS
+  `refresh-cli-tokens`, into the same `~/.config/claude-vps/tokens.env`, but
+  fetched by **impersonating `claude-vps@`** instead of the metadata server.
+  Impersonation preserves the credential boundary: your owner creds can read
+  raw prod keys the VPS SA is denied — fetching as the SA keeps the exact
+  403/200 matrix. The GitHub key lands at `~/.ssh/id_worker_ed25519` (never
+  the personal `id_ed25519`).
+- **`mac-link-worker.sh <clone>`** — memory symlink to the canonical mirror
+  (same pattern as the VPS), a `.envrc` for human shells (direnv), and a
+  rendered `.claude/settings.local.json` carrying the worker env inline plus
+  the VPS deny list and post-push hook. The settings file is what makes
+  **extension sessions** match — project settings apply no matter how the
+  session was launched, direnv only covers shells. Both files go in
+  `.git/info/exclude`. Re-run after a token refresh to re-render.
+
 ## Secret management
 
 **GCP Secret Manager (SM) is the source of truth.** GitHub Actions secrets are a sync target. All secrets use `SCREAMING_SNAKE_CASE` so the SM name == env var name == GH Actions secret name (no mental translation).
