@@ -53,35 +53,29 @@ if [[ ! -d "$PROJECT_DIR" ]]; then
   fi
 fi
 
-# 1b. Symlink this worker's Claude memory path to the canonical project memory.
-# Workers derive their default memory dir from their cwd (which differs per worker:
-# -home-claude-projects-<workername>), while the canonical lives at
-# -home-claude-projects-<reponame>. Without this symlink, each worker reads/writes
-# its own copy and the memory drifts across workers, requiring a merge step at
-# backup time. With the symlink, all workers on the same repo share one memory
-# directory at the filesystem level — single source of truth, no merge needed.
+# 1b. Symlink this worker's Claude memory path to the clone's IN-REPO memory.
+# Memory is branch-versioned in the repo itself (.claude/memory/ — see
+# reader-app PR #270): each clone carries its own copy, memory edits ride the
+# worker's feature PR and get reviewed like code, and main is the vetted
+# Memory. Durability is symmetric with code (pushed = safe), so there is no
+# backup/restore/merge machinery anymore. Claude Code derives its memory dir
+# from the cwd (full absolute path, `/` → `-`, `-` prefix); we point that at
+# the clone's .claude/memory so the agent transparently reads/writes repo
+# files. mkdir -p covers clones from branches that predate the memory dir.
 if [[ -n "$REPO_URL" ]]; then
-  REPO_NAME=$(basename "${REPO_URL%.git}")
-  CANONICAL_MEM="$HOME/.claude/projects/-home-claude-projects-${REPO_NAME}/memory"
-  # Match Claude Code's actual path derivation: full absolute path with `/`
-  # converted to `-`, prefixed with `-`. For PROJECT_DIR=/home/claude/projects/foo
-  # this yields ~/.claude/projects/-home-claude-projects-foo/memory.
-  # Earlier versions stripped $HOME, which produced -projects-foo and missed
-  # where Claude Code actually reads/writes.
+  REPO_MEM="$PROJECT_DIR/.claude/memory"
+  mkdir -p "$REPO_MEM"
   WORKER_MEM_DIR=$(echo "$PROJECT_DIR" | sed 's|^/||' | sed 's|/|-|g')
   WORKER_MEM="$HOME/.claude/projects/-${WORKER_MEM_DIR}/memory"
-  if [[ "$CANONICAL_MEM" != "$WORKER_MEM" ]]; then
-    mkdir -p "$CANONICAL_MEM"             # ensure symlink target exists
-    mkdir -p "$(dirname "$WORKER_MEM")"   # ensure parent of symlink exists
-    # If a real directory is occupying WORKER_MEM (older spawns left one), clear
-    # it so the symlink can take its place. Existing symlinks get refreshed by
-    # `ln -sfn`.
-    if [[ -d "$WORKER_MEM" && ! -L "$WORKER_MEM" ]]; then
-      rm -rf "$WORKER_MEM"
-    fi
-    ln -sfn "$CANONICAL_MEM" "$WORKER_MEM"
-    echo ">>> Memory linked: $WORKER_MEM → $CANONICAL_MEM"
+  mkdir -p "$(dirname "$WORKER_MEM")"
+  # If a real directory is occupying WORKER_MEM (older spawns left one), clear
+  # it so the symlink can take its place. Existing symlinks get refreshed by
+  # `ln -sfn`.
+  if [[ -d "$WORKER_MEM" && ! -L "$WORKER_MEM" ]]; then
+    rm -rf "$WORKER_MEM"
   fi
+  ln -sfn "$REPO_MEM" "$WORKER_MEM"
+  echo ">>> Memory linked: $WORKER_MEM → $REPO_MEM (in-repo, branch-versioned)"
 fi
 
 # 2. Accept workspace trust dialog (one-time per directory).

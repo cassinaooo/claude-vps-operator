@@ -27,7 +27,7 @@ bash /home/user/claude-code-vps-operator/scripts/start-worker.sh <worker-name> <
 There may be **other agents working in this box** at the same time. Be mindful of this when killing "stray servers" or processes in general — what looks stray may be another worker's dev server, port, container, or job. Only kill things you started; scope your own ports/servers rather than clearing everything, and never blanket-kill by name/port without checking it's yours.
 
 ## Step 1 — Understand
-Read any project memory files in `~/.claude/projects/-home-claude-projects-<repo-name>/memory/` that look relevant (especially anything pointed at above).
+Read any project memory files in `.claude/memory/` in your clone that look relevant (especially anything pointed at above). Memory is branch-versioned in the repo: your base branch carries the vetted set from `main`.
 
 **For any UI-touching task** (visual change, new screen, layout adjustment, gesture, etc.) — capture the current state with the `screenshot` or `adhoc-ui-screenshot` skill and **always** pass the result through `interpret-screenshot-with-gemini` before proposing the change. Same for verifying the change worked: capture the new state and interpret it. Don't trust DOM inspection alone for visual correctness.
 
@@ -55,7 +55,7 @@ After opening the PR, **wait for CI to go green before declaring done.** Watch t
 
 ## Step 5 — Cleanup
 Before declaring done:
-- **Update memory**: if this work surfaced a new convention, gotcha, or design decision that future workers should know, add or extend the relevant `project-*.md` or `feedback-*.md` file in the canonical memory dir (`~/.claude/projects/-home-claude-projects-<repo-name>/memory/`). Don't duplicate what's already there; add only what's new.
+- **Update memory**: if this work surfaced a new convention, gotcha, or design decision that future workers should know, add or extend the relevant `project-*.md` or `feedback-*.md` file in `.claude/memory/` in your clone, and **commit it to your branch** — memory rides your PR and gets reviewed like code. Don't duplicate what's already there; add only what's new.
 - Run the full test suite one more time end-to-end; confirm all tests pass
 - Add regression coverage for anything the task touched that wasn't already tested
 - Grep the codebase for stale references to anything you renamed/removed/replaced; delete or update

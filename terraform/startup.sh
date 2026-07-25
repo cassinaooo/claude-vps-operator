@@ -407,9 +407,9 @@ You just pushed. Before declaring this work done, run the cleanup sweep:
 
 2. **Memory sweep.** If this work surfaced a new convention, gotcha, or
    design decision future workers should know, add or extend the relevant
-   `project-*.md` or `feedback-*.md` in
-   `~/.claude/projects/-home-claude-projects-reader-app/memory/`.
-   Don't duplicate; only add what is genuinely new.
+   `project-*.md` or `feedback-*.md` in `.claude/memory/` in your clone and
+   COMMIT it to your branch — memory rides your PR and is reviewed like
+   code. Don't duplicate; only add what is genuinely new.
 
 3. **Codebase sweep.** Grep for stale references to anything you renamed
    or removed. Update README, docs, comments. `npx tsc --noEmit` must be
@@ -474,9 +474,12 @@ cat > ~/.claude/settings.json <<'SETTINGS'
 SETTINGS
 
 # --- Restore state from GCS backup ---
-# Runs after all fresh setup so credentials and memory land on top of the
-# clean install. On first boot of a fresh VM this restores the OAuth token
-# (skipping /login) and project memory. Falls back silently if no backup exists.
+# Runs after all fresh setup so credentials land on top of the clean install.
+# SSH-key-only since the in-repo memory migration (reader-app PR #270): worker
+# memory is branch-versioned in each repo and arrives by cloning, so memory is
+# EXCLUDED on restore — older archives still contain it, and restoring a stale
+# copy would shadow nothing but confuse debugging. Falls back silently if no
+# backup exists.
 PROJECT_ID=$(curl -sH "Metadata-Flavor: Google" \
   http://metadata.google.internal/computeMetadata/v1/project/project-id 2>/dev/null || true)
 BACKUP="gs://${PROJECT_ID}-vps-backups/vm-state-latest.tar.gz"
@@ -484,10 +487,10 @@ BACKUP="gs://${PROJECT_ID}-vps-backups/vm-state-latest.tar.gz"
 if [[ -n "$PROJECT_ID" ]] && gcloud storage ls "$BACKUP" >/dev/null 2>&1; then
   echo ">>> Restoring VM state from $BACKUP..."
   gcloud storage cp "$BACKUP" /tmp/vm-state-latest.tar.gz
-  tar xzf /tmp/vm-state-latest.tar.gz -C "$HOME" 2>/dev/null || true
+  tar xzf /tmp/vm-state-latest.tar.gz -C "$HOME" --exclude='.claude/projects' 2>/dev/null || true
   rm -f /tmp/vm-state-latest.tar.gz
   chmod 600 ~/.ssh/id_ed25519 2>/dev/null || true
-  echo ">>> VM state restored (project memory + SSH key)."
+  echo ">>> VM state restored (SSH key; memory comes from repo clones)."
 else
   echo ">>> No backup found at $BACKUP."
 fi
@@ -625,30 +628,28 @@ EOFCHECK
 
 cat > ~/.check-env/check-12.sh <<'EOFCHECK'
 #!/bin/bash
-CANONICAL=~/.claude/projects/-home-claude-projects-reader-app/memory
-CANONICAL_COUNT=$(ls "$CANONICAL"/*.md 2>/dev/null | wc -l)
-PROJECT_ID=$(curl -sf -H "Metadata-Flavor: Google" http://metadata.google.internal/computeMetadata/v1/project/project-id)
-BACKUP_EXISTS=$(gcloud storage ls "gs://${PROJECT_ID}-vps-backups/vm-state-latest.tar.gz" 2>/dev/null && echo yes || echo no)
-if [[ $CANONICAL_COUNT -eq 0 ]]; then
-  if [[ "$BACKUP_EXISTS" == "no" ]]; then echo "SKIP: no GCS backup exists yet"; else echo "FAIL: GCS backup exists but canonical memory is empty"; fi
-else
-  echo "PASS: canonical memory has $CANONICAL_COUNT files"
-  UNSEEDED=0
-  for d in ~/.claude/projects/-home-claude-projects-reader-*/memory; do
-    [[ "$d" == "$CANONICAL" ]] && continue
-    [[ -d "$d" ]] || continue
-    worker=$(basename "$(dirname "$d")" | sed 's/-home-claude-projects-//')
-    [[ -d ~/projects/"$worker" ]] || { echo "SKIP: $worker has no live clone"; continue; }
-    count=$(ls "$d"/*.md 2>/dev/null | wc -l)
-    if [[ $count -ge $CANONICAL_COUNT ]]; then
-      echo "PASS: $worker seeded ($count files)"
-    else
-      echo "FAIL: $worker has only $count/$CANONICAL_COUNT files"
-      UNSEEDED=$((UNSEEDED + 1))
-    fi
-  done
-  [[ $UNSEEDED -eq 0 ]] && echo "PASS: all live worker memory dirs properly seeded"
-fi
+# Memory is in-repo (.claude/memory in each clone, reader-app PR #270). For
+# every live clone, the Claude project memory path must be a symlink resolving
+# into that clone's .claude/memory. File counts vary by branch — that's the
+# design (branch-versioned memory), so only the wiring is checked.
+FOUND=0; BAD=0
+for c in ~/projects/*/; do
+  [[ -d "$c/.git" ]] || continue
+  FOUND=$((FOUND + 1))
+  worker=$(basename "$c")
+  MANGLED=$(echo "${c%/}" | sed 's|^/||' | sed 's|/|-|g')
+  LINK=~/.claude/projects/-"$MANGLED"/memory
+  TARGET=$(readlink -f "$LINK" 2>/dev/null)
+  EXPECT=$(readlink -f "${c%/}/.claude/memory" 2>/dev/null)
+  if [[ -L "$LINK" && -n "$EXPECT" && "$TARGET" == "$EXPECT" ]]; then
+    echo "PASS: $worker memory → in-repo ($(ls "$EXPECT"/*.md 2>/dev/null | wc -l) files)"
+  else
+    echo "FAIL: $worker memory link broken (link=$LINK target=${TARGET:-none})"
+    BAD=$((BAD + 1))
+  fi
+done
+[[ $FOUND -eq 0 ]] && echo "SKIP: no worker clones yet"
+[[ $FOUND -gt 0 && $BAD -eq 0 ]] && echo "PASS: all worker memory symlinks point in-repo"
 EOFCHECK
 
 cat > ~/.check-env/check-13.sh <<'EOFCHECK'
@@ -754,7 +755,7 @@ Expected: PASS for all skill checks, or SKIP if no clones with .claude/skills.
 ```bash
 bash ~/.check-env/check-12.sh
 ```
-Expected: PASS for canonical memory + worker seeding, or SKIP if first boot.
+Expected: PASS for every worker memory symlink resolving into its clone's .claude/memory (in-repo memory), or SKIP if no clones yet.
 
 ## 13. Deny enforcement under bypassPermissions
 ```bash
