@@ -23,7 +23,10 @@ set -euo pipefail
 
 CLONE="${1:?usage: mac-link-worker.sh <clone-path>}"
 CLONE="$(cd "$CLONE" && pwd)"
-[[ -d "$CLONE/.git" ]] || { echo "$CLONE is not a git clone"; exit 1; }
+# Not `-d .git`: in a git worktree .git is a FILE pointing at the common dir,
+# and mac-worker.sh gives every worker a worktree rather than a full clone.
+(cd "$CLONE" && git rev-parse --is-inside-work-tree >/dev/null 2>&1) \
+  || { echo "$CLONE is not a git working tree"; exit 1; }
 
 PROJECT_ID="reader-app-496702"
 SA="claude-vps@${PROJECT_ID}.iam.gserviceaccount.com"
@@ -130,7 +133,12 @@ PY
 )
 
 # --- 4. Keep the clone clean ----------------------------------------------------
-EXCLUDE="$CLONE/.git/info/exclude"
+# info/exclude lives in the COMMON git dir, which for a worktree is the main
+# clone's .git — not "$CLONE/.git". Ask git rather than assuming the layout.
+GIT_COMMON="$(cd "$CLONE" && git rev-parse --git-common-dir)"
+[[ "$GIT_COMMON" = /* ]] || GIT_COMMON="$CLONE/$GIT_COMMON"
+mkdir -p "$GIT_COMMON/info"
+EXCLUDE="$GIT_COMMON/info/exclude"
 for p in ".envrc" ".claude/settings.local.json"; do
   grep -qxF "$p" "$EXCLUDE" 2>/dev/null || echo "$p" >> "$EXCLUDE"
 done
