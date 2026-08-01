@@ -17,9 +17,14 @@ ssh-keygen -f ~/.ssh/known_hosts -R claude-code-vps 2>/dev/null || true
 3. Poll until bootstrap completes (every 15s, up to 10 minutes):
 ```bash
 bash "$(git rev-parse --show-toplevel)"/scripts/ssh-vps.sh \
-  "grep -c 'Bootstrap complete' /var/log/claude-startup.log 2>/dev/null || echo 0"
+  "grep -q 'Bootstrap complete' /var/log/claude-startup.log 2>/dev/null && echo YES || echo NO"
 ```
-Keep polling until the count is ≥ 1. If it fails after 10 minutes, tail `/var/log/claude-startup.log` for errors and report.
+Keep polling until it prints `YES`. If it's still `NO` after 10 minutes, tail `/var/log/claude-startup.log` for errors and report.
+
+Do **not** use `grep -c … || echo 0` here: once the log file exists but has no
+match, `grep -c` prints `0` *and* exits non-zero, so the `|| echo 0` fires too
+and you get `00` — which reads as "not zero" and reports a bootstrap that
+hasn't happened. (Bit a real run on 2026-08-01.)
 
 4. Tell the user that **/login is required** before starting any workers. Claude OAuth credentials are not persisted across VM recreations. SSH in as the claude user:
 
