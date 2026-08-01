@@ -12,7 +12,7 @@ Usage: /start-feature-worker <worker-name> <repo-url> <one-line feature descript
 
 1. Run the worker:
 ```bash
-bash /home/cassiano/claude-code-vps-operator/scripts/start-worker.sh <worker-name> <repo-url>
+bash "$(git rev-parse --show-toplevel)"/scripts/start-worker.sh <worker-name> <repo-url>
 ```
 
 2. Tell the user to connect to the **<worker-name>** session in claude.ai/code (use **+ New session** to avoid stale UI routing) and paste the standard prompt below. Fill in FEATURE and BRANCH from the arguments. Add any project-specific memory pointers in Step 1 if relevant.

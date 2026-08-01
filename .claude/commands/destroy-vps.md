@@ -1,6 +1,8 @@
 Destroy the VPS VM while preserving secrets and GCS state.
 
-Steps (run from /home/cassiano/claude-code-vps-operator/terraform/):
+Steps (run from the operator repo's `terraform/` dir —
+`cd "$(git rev-parse --show-toplevel)/terraform"`; the repo lives at a
+different path on each operator host, so never hardcode it):
 
 1. Check for unpushed worker memory/code, then back up (SSH key + session
    transcripts only — worker memory is branch-versioned IN each repo since
@@ -13,7 +15,7 @@ Steps (run from /home/cassiano/claude-code-vps-operator/terraform/):
 # Warn (don't block) about clones with uncommitted or unpushed work — that's
 # the only state that still dies with the box. Report findings to the user
 # and let them decide; code and memory ride the same branches now.
-bash /home/cassiano/claude-code-vps-operator/scripts/ssh-vps.sh "bash -l -c '
+bash "$(git rev-parse --show-toplevel)"/scripts/ssh-vps.sh "bash -l -c '
   for d in /home/claude/projects/*/; do
     [ -d \"\$d/.git\" ] || continue
     S=\$(cd \"\$d\" && git status --porcelain 2>/dev/null | head -5)
@@ -24,9 +26,9 @@ bash /home/cassiano/claude-code-vps-operator/scripts/ssh-vps.sh "bash -l -c '
 
 # Copy the backup script to the VM and run it.
 scp -o StrictHostKeyChecking=accept-new \
-  /home/cassiano/claude-code-vps-operator/scripts/backup-vm-state.sh \
+  "$(git rev-parse --show-toplevel)"/scripts/backup-vm-state.sh \
   claude-vps:/tmp/
-bash /home/cassiano/claude-code-vps-operator/scripts/ssh-vps.sh \
+bash "$(git rev-parse --show-toplevel)"/scripts/ssh-vps.sh \
   "bash -l -c 'bash /tmp/backup-vm-state.sh 2>&1'" 2>&1
 ```
 

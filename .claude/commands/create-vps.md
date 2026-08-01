@@ -1,6 +1,8 @@
 Create the VPS VM and wait for bootstrap to complete.
 
-Steps (run terraform commands from /home/cassiano/claude-code-vps-operator/terraform/):
+Steps (run terraform commands from the operator repo's `terraform/` dir —
+`cd "$(git rev-parse --show-toplevel)/terraform"`; the repo lives at a
+different path on each operator host, so never hardcode it):
 
 1. Apply terraform:
 ```bash
@@ -14,7 +16,7 @@ ssh-keygen -f ~/.ssh/known_hosts -R claude-code-vps 2>/dev/null || true
 
 3. Poll until bootstrap completes (every 15s, up to 10 minutes):
 ```bash
-bash /home/cassiano/claude-code-vps-operator/scripts/ssh-vps.sh \
+bash "$(git rev-parse --show-toplevel)"/scripts/ssh-vps.sh \
   "grep -c 'Bootstrap complete' /var/log/claude-startup.log 2>/dev/null || echo 0"
 ```
 Keep polling until the count is ≥ 1. If it fails after 10 minutes, tail `/var/log/claude-startup.log` for errors and report.
