@@ -48,24 +48,41 @@ is never touched) · installs the post-push cleanup hook.
 Then:
 
 ```bash
-exec zsh      # pick up the direnv hook
+exec zsh      # pick up the direnv hook + the `workers` function
 claude        # /login once — persists on this machine, unlike VPS recreates
 ```
 
 ### Per worker
 
 ```bash
-worker <name>            # e.g. worker epub-toc
+workers new <name>       # e.g. workers new epub-toc
+workers list             # see the fleet
 ```
 
-That's the whole thing. It creates a git **worktree** at `~/code/<name>` on
-branch `feature/<name>`, installs dependencies, puts the tree in worker mode,
-and **cd**s you into it. First run also clones `reader-app` to `~/code/reader-app`
-as the canonical repo; every later worker reuses its object store, so a new
-worker costs seconds plus `npm ci`. `worker` with no arguments lists the fleet.
+That's the whole thing. `workers new` creates a git **worktree** at
+`~/code/workers/<name>`, installs dependencies, puts the tree in worker mode,
+and **cd**s you into it. First run also clones `reader-app` to
+`~/code/reader-app` as the canonical repo; every later worker reuses its object
+store, so a new worker costs seconds plus `npm ci`.
 
-Re-running `worker <name>` on an existing worker is the supported way to pick
-up rotated tokens — it re-renders the settings and leaves your tree untouched.
+The layout stays tidy — real repos at the top, workers grouped underneath:
+
+```
+~/code/claude-vps-operator     # this repo
+~/code/reader-app              # canonical clone (object store for the worktrees)
+~/code/workers/<name>          # one per worker
+```
+
+**No branch is created.** The tree starts **detached at `origin/main`**, and the
+worker names its own branch when it knows what the work is (`git switch -c
+<name>`) — not every branch is a feature. Detached also means several workers
+can sit on `origin/main` at once without git's "branch already checked out in
+another worktree" error. `workers list` shows `(detached <sha>)` until a branch
+exists, then the branch name.
+
+Re-running `workers new <name>` on an existing worker is the supported way to
+pick up rotated tokens — it re-renders the settings and leaves your tree and
+branch untouched.
 
 **Every run ends with an environment check** (`mac-verify-worker.sh`, ~3s):
 tokens present · `settings.local.json` 0600 with the full env and deny list ·
@@ -78,16 +95,16 @@ LLM-driven via `claude -p` against `~/.check-env/` scripts that only exist on
 the VM, and half its checks (rootless docker, systemd units, Playwright OS
 packages) have no meaning on a Mac worker.
 
-**Remote workers:** `worker --remote <name>` puts the worker **on the VPS**
+**Remote workers:** `workers new --remote <name>` puts the worker **on the VPS**
 instead — a systemd unit and clone on the box, driven from claude.ai/code.
 Nothing lands on the Mac, so it doesn't cd you anywhere. This needs **operator**
 credentials (the VPS SSH key), not worker credentials, and the box must be up.
 
-`worker` is a **shell function**, not a script on `PATH` — only a function can
+`workers` is a **shell function**, not a script on `PATH` — only a function can
 change your shell's directory. `mac-bootstrap.sh` generates it at
-`~/.config/claude-vps/worker.zsh` (the operator repo path is baked in at
+`~/.config/claude-vps/workers.zsh` (the operator repo path is baked in at
 install time) and sources it from `~/.zshrc`. Pass a second argument to use a
-different repo: `worker <name> git@github.com:you/other-repo.git`.
+different repo: `workers new <name> git@github.com:you/other-repo.git`.
 
 Under the hood it calls `mac-link-worker.sh`, which wires three things, all
 scoped to that tree:
@@ -109,7 +126,7 @@ Supabase, GH, Sentry), the deny list, and gcloud impersonated as `claude-vps@`
 — the same 403 wall as the box: agents **cannot** read raw prod secrets even
 though your owner creds could.
 
-- New feature → `worker <name>` → open that dir in VS Code and start a session
+- New task → `workers new <name>` → open that dir in VS Code and start a session
 - Remind agents (template does this): commit memory to the branch, previews
   come from CI — no manual `vercel` commands
 - Done with a worker? `git -C ~/code/reader-app worktree remove <path>` (add
@@ -120,7 +137,7 @@ though your owner creds could.
 
 ```bash
 bash ~/code/claude-vps-operator/scripts/mac-refresh-cli-tokens.sh
-worker <each-worker-name>     # re-renders settings env; tree untouched
+workers new <each-worker-name>   # re-renders settings env; tree untouched
 ```
 
 ---
@@ -240,11 +257,11 @@ bash ~/code/claude-vps-operator/scripts/ssh-vps.sh hostname  # → claude-code-v
 |---|---|
 | token lines say "not readable" during bootstrap | impersonation grant hasn't propagated — wait ~1 min, re-run `mac-refresh-cli-tokens.sh` |
 | `.envrc` not loading | `exec zsh` after bootstrap (direnv hook was just added); or `direnv allow` in the clone |
-| extension session missing env | re-run `worker <name>` (re-renders `settings.local.json`); restart the session |
-| `worker: command not found` | `exec zsh` after bootstrap — it's a function sourced from `~/.zshrc`, not a binary on `PATH` |
-| `worker` reports a 403-wall FAIL | impersonation broke — re-run `mac-bootstrap.sh` (re-grants `tokenCreator`); until it passes, sessions in that tree may reach secrets they shouldn't |
-| `worker --remote` says no `~/.ssh/claude_gcp` | remote workers need operator mode — run `mac-operator-bootstrap.sh` |
-| `worker <name>` says the dir "is not a worktree" | something else already occupies `~/code/<name>` — move it or pick another name |
+| extension session missing env | re-run `workers new <name>` (re-renders `settings.local.json`); restart the session |
+| `workers: command not found` | `exec zsh` after bootstrap — it's a function sourced from `~/.zshrc`, not a binary on `PATH` |
+| `workers new` reports a 403-wall FAIL | impersonation broke — re-run `mac-bootstrap.sh` (re-grants `tokenCreator`); until it passes, sessions in that tree may reach secrets they shouldn't |
+| `workers new --remote` says no `~/.ssh/claude_gcp` | remote workers need operator mode — run `mac-operator-bootstrap.sh` |
+| `workers new <name>` says the dir "is not a worktree" | something else already occupies `~/code/workers/<name>` — move it or pick another name |
 | `supabase start` fails | OrbStack not running / `docker` missing |
 | `ssh claude-vps` hangs | box is destroyed/stopped, or zone in `~/.ssh/config` drifted from `terraform.tfvars` |
 | memory files "missing" in a clone | the clone's branch predates the in-repo memory seeding — rebase on `main` |

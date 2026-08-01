@@ -9,7 +9,8 @@
 #   --no-verify  skip the post-setup environment checks.
 #
 # Gives worker <name> its own git WORKTREE (not a clone) at ~/code/<name> on
-# branch feature/<name>, installs dependencies, and puts it in worker mode via
+# ~/code/workers/<name>, DETACHED at origin/main (the worker names its own
+# branch when it pushes), installs dependencies, and puts it in worker mode via
 # mac-link-worker.sh. Idempotent: re-running on an existing worker re-links it
 # (picking up rotated tokens) and leaves the tree alone.
 #
@@ -59,7 +60,12 @@ if [[ "$REMOTE" == 1 ]]; then
     || die "missing $SCRIPT_DIR/start-worker.sh"
 
   log ">>> Starting REMOTE worker '$NAME' on the VPS..."
-  bash "$SCRIPT_DIR/start-worker.sh" "$NAME" "$REPO_URL" >&2
+  if ! bash "$SCRIPT_DIR/start-worker.sh" "$NAME" "$REPO_URL" >&2; then
+    log ""
+    die "start-worker.sh failed — the VPS may be stopped or destroyed. Check:
+    gcloud compute instances list --project=reader-app-496702
+  A remote worker needs a running box; /create-vps brings one up."
+  fi
   log ""
   log ">>> Remote worker '$NAME' started on claude-code-vps."
   log "    Connect from claude.ai/code — use '+ New session' to avoid stale routing."
@@ -68,12 +74,10 @@ if [[ "$REMOTE" == 1 ]]; then
   exit 0
 fi
 CODE_DIR="$HOME/code"
+WORKERS_DIR="$CODE_DIR/workers"   # workers live together, out of ~/code's way
 REPO_NAME="$(basename "$REPO_URL" .git)"
-CANON="$CODE_DIR/$REPO_NAME"     # canonical clone: holds the objects
-TREE="$CODE_DIR/$NAME"           # this worker's working tree
-BRANCH="feature/$NAME"
-
-[[ "$TREE" != "$CANON" ]] || die "worker name '$NAME' collides with the canonical clone at $CANON"
+CANON="$CODE_DIR/$REPO_NAME"      # canonical clone: holds the objects
+TREE="$WORKERS_DIR/$NAME"         # this worker's working tree
 
 # --- 1. Canonical clone (only downloaded once, ever) --------------------------
 if [[ ! -e "$CANON" ]]; then
@@ -94,20 +98,17 @@ git -C "$CANON" fetch -q --prune origin
 if [[ -e "$TREE" ]]; then
   git -C "$CANON" worktree list --porcelain | grep -qx "worktree $TREE" \
     || die "$TREE exists but is not a worktree of $CANON — move it or pick another name"
-  log ">>> Reusing existing worktree $TREE ($(git -C "$TREE" branch --show-current))"
+  CUR="$(git -C "$TREE" branch --show-current)"
+  log ">>> Reusing existing worktree $TREE (${CUR:-detached})"
 else
-  # Branch may already exist (locally or on origin) if this worker is being
-  # rebuilt; check that out instead of erroring on a duplicate branch.
-  if git -C "$CANON" show-ref --verify -q "refs/heads/$BRANCH"; then
-    log ">>> Adding worktree $TREE on existing branch $BRANCH"
-    git -C "$CANON" worktree add -q "$TREE" "$BRANCH"
-  elif git -C "$CANON" show-ref --verify -q "refs/remotes/origin/$BRANCH"; then
-    log ">>> Adding worktree $TREE tracking origin/$BRANCH"
-    git -C "$CANON" worktree add -q --track -b "$BRANCH" "$TREE" "origin/$BRANCH"
-  else
-    log ">>> Adding worktree $TREE on new branch $BRANCH (off origin/main)"
-    git -C "$CANON" worktree add -q -b "$BRANCH" "$TREE" origin/main
-  fi
+  # --detach ON PURPOSE: no branch is created. The worker picks its own branch
+  # name when it's ready to push (`git switch -c <name>`), because the setup
+  # step can't know whether the work is a feature, a fix, a spike, or a chore.
+  # Detached also means several workers can sit on origin/main without the
+  # "branch already checked out in another worktree" collision.
+  mkdir -p "$WORKERS_DIR"
+  log ">>> Adding worktree $TREE (detached at origin/main — worker names its own branch)"
+  git -C "$CANON" worktree add -q --detach "$TREE" origin/main
 fi
 
 # --- 3. Dependencies ----------------------------------------------------------
@@ -138,7 +139,9 @@ if [[ "$VERIFY" == 1 ]]; then
 fi
 
 log ""
-log ">>> Worker '$NAME' ready — $TREE on $BRANCH"
+HEAD_DESC="$(git -C "$TREE" branch --show-current)"
+log ">>> Worker '$NAME' ready — $TREE"
+log "    ${HEAD_DESC:+on branch $HEAD_DESC}${HEAD_DESC:-detached at origin/main — create a branch when you know what to call it}"
 log "    open a session here, or: code \"$TREE\""
 
 # The one line on stdout: the shell function cds to this.
