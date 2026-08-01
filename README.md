@@ -56,6 +56,8 @@ Sensitive values (API keys, `.env` snippets, etc.) reach the operator via **Sync
 
 Setup: Syncthing installed as `<syncthing-service>.service`, web UI bound to the **Tailscale IP only** (`<tailscale-ip>:8384`), Android Syncthing app paired with the WSL box over the same tailnet.
 
+The share (folder `claude-sync`, id `<syncthing-folder-id>`) is a mesh, not a hub — the phone, the WSL box, and the Mac operator host (`<mac-host>`) each pair with the others, so any two online devices sync directly and the phone doesn't need WSL awake. Peer over the tailnet address (`tcp://<tailscale-ip>:22000`), not just `dynamic`, or devices fall back to a public Syncthing relay. **The local path is `~/.claude-share/` on every host** — operator memory procedures and `scripts/mac-operator-bootstrap.sh`'s SSH-key fallback hardcode it; a host that puts the folder elsewhere needs a symlink at that path. Mac-side pairing procedure: [docs/MAC-SETUP.md](docs/MAC-SETUP.md#syncthing-secrets-intake).
+
 ## Operator skills
 
 In `.claude/commands/`:
@@ -75,7 +77,11 @@ In `.claude/commands/`:
 Run everything inside WSL Ubuntu (not PowerShell). Keep the repo in the WSL
 filesystem (e.g. `~/claude-code-vps-operator`).
 
-**Prerequisites:** `gcloud`, `terraform` ≥ 1.5, `claude` CLI, `git`, `ssh`.
+**Prerequisites:** `gcloud`, `terraform` ≥ 1.5, `claude` CLI, `git`, `ssh`. On
+macOS, terraform comes from `brew install hashicorp/tap/terraform` — it was
+dropped from homebrew-core when HashiCorp relicensed to BUSL. Keep the CLI
+version consistent across operator hosts: an apply records its version in the
+state file, and an older CLI elsewhere will then refuse to touch it.
 
 1. Enable GCP APIs:
    ```bash
@@ -98,11 +104,12 @@ filesystem (e.g. `~/claude-code-vps-operator`).
    cp terraform/backend.hcl.example terraform/backend.hcl
    # edit: bucket = "<your-bucket-name>"
    ```
-   Create `terraform/terraform.tfvars`:
-   ```hcl
-   project_id = "your-project-id"
-   iap_user   = "user:you@example.com"
+   ```bash
+   cp terraform/terraform.tfvars.example terraform/terraform.tfvars
+   # edit: project_id, iap_user, and the zone/machine shape you want
    ```
+   Values in `terraform.tfvars` **override** the `default`s in `variables.tf` —
+   editing a default while the same key is set in tfvars has no effect.
 
 4. Generate the SSH key Terraform installs on the VM:
    ```bash
@@ -296,8 +303,18 @@ bash scripts/mac-operator-bootstrap.sh   # from inside an operator repo clone
 - Hooks are **project-scoped** in this repo's `.claude/settings.json` (paths
   via `$CLAUDE_PROJECT_DIR`) — they apply on any host that clones the repo;
   nothing lives in user-scope settings anymore.
-- `terraform/terraform.tfvars` is gitignored — copy it over (Syncthing) before
-  applying terraform from the Mac, or defaults silently apply.
+- `terraform/terraform.tfvars` **and** `terraform/backend.hcl` are gitignored —
+  copy both over (Syncthing) before running terraform from a second host.
+  Without tfvars you don't get a silent wrong-shape apply: `project_id` falls
+  back to the placeholder `your-gcp-project-id` and terraform errors out. The
+  real risk is a *partial* tfvars — a missing `zone` or `disk_size_gb` plans a
+  move or a destroy/recreate of the box.
+- Skills in `.claude/commands/` must resolve the repo with
+  `"$(git rev-parse --show-toplevel)"` — never a hardcoded path. The repo sits
+  at a different location *and* a different directory name on each operator
+  host (`/home/user/claude-code-vps-operator` on WSL,
+  `~/code/claude-vps-operator` on the Mac). `$CLAUDE_PROJECT_DIR` is not a
+  substitute: it's injected for hooks only and is unset in the Bash tool env.
 - **One operator at a time**: memory syncs through git, session context does
   not. Don't drive conflicting VPS operations from both hosts concurrently.
 

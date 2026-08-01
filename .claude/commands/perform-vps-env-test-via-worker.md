@@ -7,7 +7,7 @@ This skill is a human-in-the-loop flow: the operator starts a throwaway probe wo
 ### 1. Start a throwaway probe worker
 
 ```bash
-bash /home/user/claude-code-vps-operator/scripts/start-worker.sh battery-probe https://github.com/cassinaooo/reader-app.git
+bash "$(git rev-parse --show-toplevel)"/scripts/start-worker.sh battery-probe https://github.com/cassinaooo/reader-app.git
 ```
 
 We use the reader-app repo because it's representative — the worker will land in a real project clone with `.claude/skills`, exposing any per-project issues alongside env issues.
@@ -44,8 +44,8 @@ Once the user pastes the response:
 After the user confirms the report is acceptable:
 
 ```bash
-bash /home/user/claude-code-vps-operator/scripts/stop-worker.sh battery-probe
-bash /home/user/claude-code-vps-operator/scripts/ssh-vps.sh \
+bash "$(git rev-parse --show-toplevel)"/scripts/stop-worker.sh battery-probe
+bash "$(git rev-parse --show-toplevel)"/scripts/ssh-vps.sh \
   "rm -f ~/.config/systemd/user/claude-worker-battery-probe.service && \
    systemctl --user daemon-reload && \
    rm -rf ~/projects/battery-probe"

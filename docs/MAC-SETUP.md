@@ -13,11 +13,15 @@ clones get worker credentials, the rest of the Mac stays yours.
 - **OrbStack** — provides `docker` for workers' `supabase start` stacks
 - **gcloud CLI** — authenticated as your owner account and configured:
   ```bash
-  gcloud auth login
+  gcloud auth login                                # CLI + the IAP ProxyCommand
+  gcloud auth application-default login            # separate credential, used by terraform
   gcloud config set project <gcp-project>
   gcloud config set compute/zone us-east1-c        # must match terraform.tfvars
   gcloud config set compute/region us-east1
   ```
+  Both logins are needed for operator mode. `gcloud auth login` does **not**
+  give terraform credentials — without ADC, `terraform init` fails at the GCS
+  backend with `could not find default credentials`.
 - **Personal GitHub SSH key** in `~/.ssh` (for cloning; workers push with
   their own key, fetched separately)
 - The operator repo:
@@ -113,8 +117,9 @@ bash scripts/mac-operator-bootstrap.sh
 gh auth login        # if gh isn't already authenticated here
 ```
 
-What it does: adds terraform to the deps · fetches the shared `claude_gcp`
-VPS key from Secret Manager (`OPERATOR_VPS_SSH_KEY`) · adds the `claude-vps`
+What it does: adds terraform to the deps (from `hashicorp/tap` — terraform is
+no longer in homebrew-core) · fetches the shared `claude_gcp` VPS key from
+Secret Manager (`OPERATOR_VPS_SSH_KEY`) · adds the `claude-vps`
 host block to `~/.ssh/config` (IAP tunnel, zone-pinned) · clones the operator
 memory repo to `~/.claude-operator-memory` and symlinks it in.
 
@@ -122,20 +127,72 @@ The operator hooks (memory auto-push, post-push sweep) come **with the repo**
 (`.claude/settings.json`, project scope) — nothing else to configure.
 
 Manual leftovers:
-- **`terraform/terraform.tfvars` is gitignored** — copy it from WSL (Syncthing)
-  before any terraform apply from the Mac; it pins zone + machine shape.
+- **`terraform/terraform.tfvars` and `terraform/backend.hcl` are gitignored** —
+  copy both from WSL (Syncthing) before any terraform run from the Mac; tfvars
+  pins zone + machine shape, backend.hcl points `terraform init` at the GCS
+  state bucket. See `terraform.tfvars.example` / `backend.hcl.example` for the
+  shape, but copy the real files — the examples are placeholders.
 - **Match terraform CLI versions across hosts before the first apply.**
   `required_version = ">= 1.5"` accepts any newer CLI, but an apply writes the
   CLI's version into the state file and an older CLI on the other host will
   then refuse to touch it. Check `terraform version` on both (WSL was bumped
   1.8.5 → 1.15.8 on 2026-08-01 for exactly this; old binary kept as
   `~/.local/bin/terraform-1.8.5.bak`).
-- **Syncthing** (phone secret intake) is not set up by the script — pair the
-  Mac as a device in the Syncthing UI if you want `~/.claude-share/` here too.
+- **Syncthing** (phone secret intake) is not set up by the script — see
+  "Syncthing secrets intake" below.
 
 **Rule: one active operator at a time.** WSL and Mac operator memory converge
 through git (the hook pull-rebases), but session context doesn't — don't drive
 conflicting VPS operations from both hosts at once.
+
+### Syncthing secrets intake
+
+The `claude-sync` folder (id `<syncthing-folder-id>`) is the secrets handoff pipe: the
+phone drops `.env`-style files, every paired host mirrors them. Pair the Mac
+with **both** the WSL box and the phone, so any two online devices sync
+directly and the phone doesn't depend on WSL being awake.
+
+**Prerequisite — Tailscale.** The WSL Syncthing GUI is only reachable over the
+tailnet. Install the GUI app (`brew install --cask tailscale-app` — the
+`tailscale` *formula* is CLI + a sudo `tailscaled` daemon in userspace-network
+mode, wrong shape for an interactive Mac), log in, then confirm:
+
+```bash
+tailscale status                                  # Mac + <primary-host> listed
+curl -so /dev/null -w '%{http_code}\n' http://<tailscale-ip>:8384   # → 200
+```
+
+If that curl fails, the WSL box is asleep or its Syncthing died (a known flake
+there) — fix the far end before pairing, don't debug from here.
+
+**Install + pair:**
+
+```bash
+brew install syncthing && brew services start syncthing   # UI: localhost:8384
+```
+
+1. Local UI → **Actions → Show ID**; give the Mac a real device name (it
+   self-names as its LAN IP otherwise).
+2. On the WSL UI (`http://<tailscale-ip>:8384`, reachable from the Mac's own
+   browser) → **Add Remote Device** → paste the Mac's ID → **Sharing** tab →
+   tick `claude-sync` → Save.
+3. Back on the Mac UI, accept the incoming device, then accept the `claude-sync`
+   folder invite. Set the device's Addresses to `dynamic` **plus**
+   `tcp://<tailscale-ip>:22000` — without the tailnet address the two connect
+   through a public Syncthing relay instead of directly.
+4. Phone: Syncthing app → **Devices → ＋** → scan the QR from the Mac's
+   Actions → Show ID → name it → tick `claude-sync` → save, then accept the
+   prompt on the Mac.
+
+**Local path.** WSL uses `~/.claude-share/`, and the operator's memory and
+`mac-operator-bootstrap.sh`'s SSH-key fallback both hardcode that path. If you
+put the folder anywhere else on the Mac (e.g. `~/syncthing/claude-share`),
+symlink `~/.claude-share` at it so those procedures keep working.
+
+**Discipline:** this folder holds live secrets. List file *names* only
+(`ls -lat ~/.claude-share/`); never open a file or print its contents into a
+session. Values move by pipe — `grep '^KEY=' file.env | cut -d= -f2- |
+gcloud secrets versions add --data-file=-` — so they never enter context.
 
 ---
 
@@ -173,3 +230,5 @@ bash ~/code/claude-vps-operator/scripts/ssh-vps.sh hostname  # → claude-code-v
 | `supabase start` fails | OrbStack not running / `docker` missing |
 | `ssh claude-vps` hangs | box is destroyed/stopped, or zone in `~/.ssh/config` drifted from `terraform.tfvars` |
 | memory files "missing" in a clone | the clone's branch predates the in-repo memory seeding — rebase on `main` |
+| `~/.claude-share/` empty on the Mac | Syncthing folder not accepted, or accepted at another path without the compat symlink — check `localhost:8384` |
+| Syncthing syncing but slow | device connected via a public relay — add `tcp://<tailscale-ip>:22000` to the WSL device's Addresses |
