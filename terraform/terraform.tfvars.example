@@ -1,0 +1,49 @@
+# Copy to terraform.tfvars and fill in your values. terraform.tfvars is
+# gitignored (the *.tfvars rule) — it's the one file a credential would land in
+# if a future variable ever carries one, so the whole glob stays out of git.
+#
+# Terraform auto-loads terraform.tfvars; no -var-file flag needed.
+#
+#   cp terraform.tfvars.example terraform.tfvars
+#   terraform init -backend-config=backend.hcl
+#
+# HEADS UP: values here OVERRIDE the `default`s in variables.tf. Editing a
+# default and applying does nothing if the same key is set below — the tfvars
+# value wins. When changing VM specs, edit THIS file (and keep variables.tf in
+# sync for readability).
+
+# --- Required (no default in variables.tf) ---------------------------------
+
+# Google identity granted IAP tunnel access. Format 'user:…' or 'group:…'.
+iap_user = "user:you@example.com"
+
+# --- Identity --------------------------------------------------------------
+
+# `gcloud projects list` to find yours.
+project_id = "your-gcp-project-id"
+
+# --- Placement -------------------------------------------------------------
+# Keep zone in sync with three other places or SSH breaks: the `claude-vps`
+# block in ~/.ssh/config, `gcloud config get compute/zone`, and docs/MAC-SETUP.md.
+region = "us-east1"
+zone   = "us-east1-c"
+
+# --- Machine shape ---------------------------------------------------------
+
+instance_name = "claude-code-vps"
+
+# N2, not E2 — E2 cannot do nested virtualization, which Android emulation
+# needs. 4 vCPU / 16 GB leaves headroom for concurrent workers + Docker.
+machine_type = "n2-standard-4"
+
+# WARNING: changing this forces instance REPLACEMENT (destroy + create), not an
+# in-place resize. Back up anything unsynced on the box first.
+disk_size_gb = 80
+
+# --- Access ----------------------------------------------------------------
+
+ssh_user        = "claude"
+ssh_pubkey_path = "~/.ssh/claude_gcp.pub"
+
+# Bucket workers stage files in for signed-URL sharing.
+transfer_bucket_name = "<transfer-bucket>"
