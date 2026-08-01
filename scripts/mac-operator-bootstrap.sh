@@ -40,6 +40,14 @@ command -v terraform >/dev/null 2>&1 || {
 command -v claude >/dev/null || npm install -g @anthropic-ai/claude-code
 gh auth status >/dev/null 2>&1 || echo ">>> NOTE: run 'gh auth login' before operating."
 
+# Terraform's GCS backend authenticates with Application Default Credentials,
+# which are SEPARATE from `gcloud auth login`. Without them, `terraform init`
+# dies on "could not find default credentials".
+if [[ ! -f "$HOME/.config/gcloud/application_default_credentials.json" ]]; then
+  echo ">>> NOTE: no Application Default Credentials. Terraform needs them:"
+  echo "    gcloud auth application-default login"
+fi
+
 # --- 2. VPS SSH key + host alias ----------------------------------------------
 # The claude user on the VM trusts ~/.ssh/claude_gcp.pub (injected via
 # instance metadata at terraform apply). Both hosts must hold the SAME
