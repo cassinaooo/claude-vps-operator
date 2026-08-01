@@ -13,11 +13,15 @@ clones get worker credentials, the rest of the Mac stays yours.
 - **OrbStack** — provides `docker` for workers' `supabase start` stacks
 - **gcloud CLI** — authenticated as your owner account and configured:
   ```bash
-  gcloud auth login
+  gcloud auth login                                # CLI + the IAP ProxyCommand
+  gcloud auth application-default login            # separate credential, used by terraform
   gcloud config set project reader-app-496702
   gcloud config set compute/zone us-east1-c        # must match terraform.tfvars
   gcloud config set compute/region us-east1
   ```
+  Both logins are needed for operator mode. `gcloud auth login` does **not**
+  give terraform credentials — without ADC, `terraform init` fails at the GCS
+  backend with `could not find default credentials`.
 - **Personal GitHub SSH key** in `~/.ssh` (for cloning; workers push with
   their own key, fetched separately)
 - The operator repo:
