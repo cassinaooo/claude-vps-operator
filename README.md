@@ -194,6 +194,17 @@ systemd unit by `scripts/start-worker.sh`). This skips per-command approval
 prompts — necessary because skill invocations chain many bash calls and
 prompting on each one would make the UX unusable on a phone.
 
+**`GH_TOKEN` is a fine-grained PAT, so workers cannot read check runs.**
+GitHub offers **no Checks permission for fine-grained PATs** — this is a token
+*type* limit, not a scope you can grant, so `gh pr checks` always fails with
+`Resource not accessible by personal access token`. Workers watch CI with
+`gh run list` / `gh run watch --exit-status` instead, which the token's Actions
+permission covers; every gating check on reader-app is GitHub Actions. Granting
+this would mean downgrading to a classic PAT with `repo` scope — coarse
+read/write across every repo — which is not worth it. The operator's own `gh`
+auth is a classic token and *can* read checks, so operator-side guidance still
+uses `gh pr checks`.
+
 The deny list in `~/.claude/settings.json` is **hard-enforced even under
 bypassPermissions** (verified by check 13 in the battery). It blocks the
 worker from doing damage to external systems:

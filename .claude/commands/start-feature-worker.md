@@ -52,7 +52,16 @@ Once all tests pass, create a branch, push it, and open a PR with a clear descri
 - the **stable per-branch preview URL** to hit for manual/preview validation, and
 - a one-line note that **Brave Shields must be DOWN** when validating — Brave blocks `*.sentry.io`, so client-side telemetry silently vanishes while server logs still flow (you'll think a feature is broken when it's just unlogged).
 
-After opening the PR, **wait for CI to go green before declaring done.** Watch the checks (`gh pr checks --watch` or poll with `gh run watch`). If any check fails, fix and re-push — do not call the work shipped until every required check is passing.
+After opening the PR, **wait for CI to go green before declaring done.**
+
+Use `gh run`, **not** `gh pr checks`. The worker token is a fine-grained PAT, and GitHub offers no Checks permission for that token type — `gh pr checks` always fails with `Resource not accessible by personal access token`. Every gating check on reader-app is GitHub Actions, which `gh run` reads via the Actions permission the token does have:
+
+```bash
+gh run list --branch "$(git branch --show-current)" --limit 10
+gh run watch <run-id> --exit-status     # non-zero exit if the run fails
+```
+
+If any run fails, fix and re-push — do not call the work shipped until every required run is passing.
 
 ## Step 5 — Cleanup
 Before declaring done:

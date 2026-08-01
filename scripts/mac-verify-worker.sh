@@ -29,7 +29,11 @@ fail() { echo "    FAIL  $*" >&2; FAILS=$((FAILS + 1)); }
 echo ">>> Verifying worker environment..." >&2
 
 # 1. Machine-level tokens
-N=$(grep -c '^export' "$TOKENS_FILE" 2>/dev/null || echo 0)
+# `|| true`, never `|| echo 0`: on a file that exists with zero matches,
+# grep -c prints "0" AND exits 1, so an echo fallback appends a second "0"
+# and the arithmetic test below chokes on "0\n0". Same trap as create-vps.
+N=$(grep -c '^export' "$TOKENS_FILE" 2>/dev/null || true)
+N=${N:-0}
 [[ "$N" -ge 9 ]] && pass "tokens.env ($N exports)" \
                  || fail "tokens.env has $N exports, expected >= 9 — run mac-refresh-cli-tokens.sh"
 
