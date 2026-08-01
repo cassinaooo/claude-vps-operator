@@ -302,6 +302,12 @@ bash scripts/mac-operator-bootstrap.sh   # from inside an operator repo clone
   back to the placeholder `your-gcp-project-id` and terraform errors out. The
   real risk is a *partial* tfvars — a missing `zone` or `disk_size_gb` plans a
   move or a destroy/recreate of the box.
+- Skills in `.claude/commands/` must resolve the repo with
+  `"$(git rev-parse --show-toplevel)"` — never a hardcoded path. The repo sits
+  at a different location *and* a different directory name on each operator
+  host (`/home/cassiano/claude-code-vps-operator` on WSL,
+  `~/code/claude-vps-operator` on the Mac). `$CLAUDE_PROJECT_DIR` is not a
+  substitute: it's injected for hooks only and is unset in the Bash tool env.
 - **One operator at a time**: memory syncs through git, session context does
   not. Don't drive conflicting VPS operations from both hosts concurrently.
 

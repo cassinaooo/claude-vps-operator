@@ -3,7 +3,7 @@ Run the VPS environment health battery and report results.
 Execute this exact command and show the full output to the user:
 
 ```bash
-bash /home/cassiano/claude-code-vps-operator/scripts/ssh-vps.sh \
+bash "$(git rev-parse --show-toplevel)"/scripts/ssh-vps.sh \
   "bash -l -c \"claude -p --permission-mode bypassPermissions 'Read ~/check-env.md and run every check. Report PASS/FAIL for each in a fenced markdown code block, one line per check: [PASS/FAIL] <name> — <notes>. After the block, one paragraph summary.' --output-format text\""
 ```
 
