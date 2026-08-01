@@ -12,15 +12,16 @@ Usage: /start-feature-worker <worker-name> <repo-url> <one-line feature descript
 
 1. Run the worker:
 ```bash
-bash /home/cassiano/claude-code-vps-operator/scripts/start-worker.sh <worker-name> <repo-url>
+bash "$(git rev-parse --show-toplevel)"/scripts/start-worker.sh <worker-name> <repo-url>
 ```
 
-2. Tell the user to connect to the **<worker-name>** session in claude.ai/code (use **+ New session** to avoid stale UI routing) and paste the standard prompt below. Fill in FEATURE and BRANCH from the arguments. Add any project-specific memory pointers in Step 1 if relevant.
+2. Tell the user to connect to the **<worker-name>** session in claude.ai/code (use **+ New session** to avoid stale UI routing) and paste the standard prompt below. Fill in FEATURE from the arguments. Add any project-specific memory pointers in Step 1 if relevant.
+
+   **Don't hand the worker a branch name.** The worker picks one when it pushes, once it knows whether the work is a feature, a fix, a chore, or a spike.
 
 ---
 
 ```
-**Branch:** `feature/<BRANCH>`
 **Task:** <FEATURE>
 
 ## Shared environment
@@ -45,7 +46,7 @@ Run the tests after each meaningful change. Run `npx tsc --noEmit` after each me
 **Migration PR first:** if the work needs database schema changes, put the migration in its own separate PR and get it merged before the feature PR — the migration is applied to production ahead of the feature landing, and the preview environment database keeps working for the feature branch.
 
 ## Step 4 — Ship
-Once all tests pass, push the branch and open a PR with a clear description of what changed and why.
+Once all tests pass, create a branch, push it, and open a PR with a clear description of what changed and why. **You choose the branch name** — pick a prefix that matches what the work actually turned out to be (`feature/`, `fix/`, `chore/`, `docs/`, …), not whatever it was called when the task was handed to you.
 
 **For any project with CI-built preview deploys (e.g. reader-app):** the PR description MUST **lead** (very top, before the summary) with:
 - the **stable per-branch preview URL** to hit for manual/preview validation, and
