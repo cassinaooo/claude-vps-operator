@@ -31,9 +31,22 @@ echo ">>> Installing dependencies..."
 brew list node >/dev/null 2>&1 || brew install node
 brew list gh >/dev/null 2>&1 || brew install gh
 brew list jq >/dev/null 2>&1 || brew install jq
-brew list terraform >/dev/null 2>&1 || brew install terraform
+# terraform is not in homebrew-core (removed when HashiCorp relicensed to
+# BUSL) — it only ships from the hashicorp/tap tap.
+command -v terraform >/dev/null 2>&1 || {
+  brew tap hashicorp/tap
+  brew install hashicorp/tap/terraform
+}
 command -v claude >/dev/null || npm install -g @anthropic-ai/claude-code
 gh auth status >/dev/null 2>&1 || echo ">>> NOTE: run 'gh auth login' before operating."
+
+# Terraform's GCS backend authenticates with Application Default Credentials,
+# which are SEPARATE from `gcloud auth login`. Without them, `terraform init`
+# dies on "could not find default credentials".
+if [[ ! -f "$HOME/.config/gcloud/application_default_credentials.json" ]]; then
+  echo ">>> NOTE: no Application Default Credentials. Terraform needs them:"
+  echo "    gcloud auth application-default login"
+fi
 
 # --- 2. VPS SSH key + host alias ----------------------------------------------
 # The claude user on the VM trusts ~/.ssh/claude_gcp.pub (injected via
@@ -89,7 +102,15 @@ else
 fi
 mkdir -p "$PROJ_DIR"
 if [[ -d "$PROJ_DIR/memory" && ! -L "$PROJ_DIR/memory" ]]; then
-  echo ">>> WARN: $PROJ_DIR/memory exists as a real dir — leaving it alone."
+  # An empty dir is just Claude Code having pre-created the path — safe to
+  # swap for the symlink. A non-empty one holds unpushed local memories.
+  if rmdir "$PROJ_DIR/memory" 2>/dev/null; then
+    ln -sfn "$MEM_CLONE" "$PROJ_DIR/memory"
+    echo ">>> Memory linked: $PROJ_DIR/memory → $MEM_CLONE (replaced empty dir)"
+  else
+    echo ">>> WARN: $PROJ_DIR/memory exists as a non-empty real dir — leaving it"
+    echo "    alone. Move its files into $MEM_CLONE, then re-run this script."
+  fi
 else
   ln -sfn "$MEM_CLONE" "$PROJ_DIR/memory"
   echo ">>> Memory linked: $PROJ_DIR/memory → $MEM_CLONE"

@@ -12,13 +12,13 @@ SM is the source of truth. Run this after any secret rotation in SM (or after ad
 1. Optional dry-run first to see what will change:
 
 ```bash
-bash /home/user/claude-code-vps-operator/scripts/sync-secrets-sm-to-gh.sh --dry-run
+bash "$(git rev-parse --show-toplevel)"/scripts/sync-secrets-sm-to-gh.sh --dry-run
 ```
 
 2. Apply:
 
 ```bash
-bash /home/user/claude-code-vps-operator/scripts/sync-secrets-sm-to-gh.sh
+bash "$(git rev-parse --show-toplevel)"/scripts/sync-secrets-sm-to-gh.sh
 ```
 
 3. Report the summary to the user (pushed count, skipped, excluded).
