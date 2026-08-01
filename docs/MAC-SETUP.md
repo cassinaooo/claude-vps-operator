@@ -106,6 +106,12 @@ The operator hooks (memory auto-push, post-push sweep) come **with the repo**
 Manual leftovers:
 - **`terraform/terraform.tfvars` is gitignored** — copy it from WSL (Syncthing)
   before any terraform apply from the Mac; it pins zone + machine shape.
+- **Match terraform CLI versions across hosts before the first apply.**
+  `required_version = ">= 1.5"` accepts any newer CLI, but an apply writes the
+  CLI's version into the state file and an older CLI on the other host will
+  then refuse to touch it. Check `terraform version` on both (WSL was bumped
+  1.8.5 → 1.15.8 on 2026-08-01 for exactly this; old binary kept as
+  `~/.local/bin/terraform-1.8.5.bak`).
 - **Syncthing** (phone secret intake) is not set up by the script — pair the
   Mac as a device in the Syncthing UI if you want `~/.claude-share/` here too.
 
