@@ -56,6 +56,8 @@ Sensitive values (API keys, `.env` snippets, etc.) reach the operator via **Sync
 
 Setup: Syncthing installed as `syncthing@cassiano.service`, web UI bound to the **Tailscale IP only** (`100.108.174.32:8384`), Android Syncthing app paired with the WSL box over the same tailnet.
 
+The share (folder `claude-sync`, id `xxnbk-dep82`) is a mesh, not a hub — the phone, the WSL box, and the Mac operator host (`nimitz`) each pair with the others, so any two online devices sync directly and the phone doesn't need WSL awake. Peer over the tailnet address (`tcp://100.108.174.32:22000`), not just `dynamic`, or devices fall back to a public Syncthing relay. **The local path is `~/.claude-share/` on every host** — operator memory procedures and `scripts/mac-operator-bootstrap.sh`'s SSH-key fallback hardcode it; a host that puts the folder elsewhere needs a symlink at that path. Mac-side pairing procedure: [docs/MAC-SETUP.md](docs/MAC-SETUP.md#syncthing-secrets-intake).
+
 ## Operator skills
 
 In `.claude/commands/`:
