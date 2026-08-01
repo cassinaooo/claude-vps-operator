@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Create a ready-to-work Mac worker from scratch, in one step.
 #
-# Usage:  bash scripts/mac-worker.sh <name> [<repo-url>]
+# Usage:  bash scripts/mac-worker.sh [--remote] [--no-verify] <name> [<repo-url>]
+#
+#   --remote     create the worker ON THE VPS (systemd unit, driven from
+#                claude.ai/code) instead of locally. Nothing lands on the Mac,
+#                so stdout stays empty and the `worker` function won't cd.
+#   --no-verify  skip the post-setup environment checks.
 #
 # Gives worker <name> its own git WORKTREE (not a clone) at ~/code/<name> on
 # branch feature/<name>, installs dependencies, and puts it in worker mode via
@@ -21,15 +26,47 @@ set -euo pipefail
 log() { echo "$@" >&2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 
+REMOTE=0
+VERIFY=1
+while [[ "${1:-}" == --* ]]; do
+  case "$1" in
+    --remote)    REMOTE=1 ;;
+    --no-verify) VERIFY=0 ;;
+    *)           die "unknown flag: $1 (want --remote, --no-verify)" ;;
+  esac
+  shift
+done
+
 NAME="${1:-}"
 REPO_URL="${2:-git@github.com:cassinaooo/reader-app.git}"
 
-[[ -n "$NAME" ]] || die "usage: mac-worker.sh <name> [<repo-url>]"
+[[ -n "$NAME" ]] || die "usage: mac-worker.sh [--remote] [--no-verify] <name> [<repo-url>]"
 # Same charset as start-worker.sh on the VPS. Also keeps the name safe as both
 # a directory and a branch component.
 [[ "$NAME" =~ ^[a-zA-Z0-9_-]+$ ]] || die "name must match ^[a-zA-Z0-9_-]+\$ (got: $NAME)"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# --- --remote: hand off to the VPS -------------------------------------------
+# A remote worker is a systemd unit + clone ON THE BOX, driven from
+# claude.ai/code — nothing lands on this Mac, so there is no directory to cd
+# into and stdout stays EMPTY (that's how the `worker` function knows).
+# This needs OPERATOR credentials (the VPS SSH key), not worker credentials.
+if [[ "$REMOTE" == 1 ]]; then
+  [[ -f "$HOME/.ssh/claude_gcp" ]] \
+    || die "no ~/.ssh/claude_gcp — remote workers need operator mode: bash scripts/mac-operator-bootstrap.sh"
+  [[ -x "$SCRIPT_DIR/start-worker.sh" || -f "$SCRIPT_DIR/start-worker.sh" ]] \
+    || die "missing $SCRIPT_DIR/start-worker.sh"
+
+  log ">>> Starting REMOTE worker '$NAME' on the VPS..."
+  bash "$SCRIPT_DIR/start-worker.sh" "$NAME" "$REPO_URL" >&2
+  log ""
+  log ">>> Remote worker '$NAME' started on claude-code-vps."
+  log "    Connect from claude.ai/code — use '+ New session' to avoid stale routing."
+  log "    Nothing was created on this Mac; there's no local directory to open."
+  log "    NOTE: after a VM recreate, the box needs /login before workers run."
+  exit 0
+fi
 CODE_DIR="$HOME/code"
 REPO_NAME="$(basename "$REPO_URL" .git)"
 CANON="$CODE_DIR/$REPO_NAME"     # canonical clone: holds the objects
@@ -91,6 +128,14 @@ fi
 # --- 4. Worker mode -----------------------------------------------------------
 # Memory symlink, .envrc, settings.local.json (worker env + deny list + hook).
 bash "$SCRIPT_DIR/mac-link-worker.sh" "$TREE" >&2
+
+# --- 5. Verify ----------------------------------------------------------------
+# Advisory: a failed check must not stop you entering a tree that exists, so the
+# exit code is swallowed. Wiring credentials without checking them is how a
+# broken 403 wall goes unnoticed until an agent reads something it shouldn't.
+if [[ "$VERIFY" == 1 ]]; then
+  bash "$SCRIPT_DIR/mac-verify-worker.sh" "$TREE" || true
+fi
 
 log ""
 log ">>> Worker '$NAME' ready — $TREE on $BRANCH"

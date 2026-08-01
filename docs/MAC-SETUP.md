@@ -67,6 +67,22 @@ worker costs seconds plus `npm ci`. `worker` with no arguments lists the fleet.
 Re-running `worker <name>` on an existing worker is the supported way to pick
 up rotated tokens — it re-renders the settings and leaves your tree untouched.
 
+**Every run ends with an environment check** (`mac-verify-worker.sh`, ~3s):
+tokens present · `settings.local.json` 0600 with the full env and deny list ·
+memory pointing at the tree's in-repo `.claude/memory` · direnv exporting
+tokens inside the tree · **the 403 wall** (agent tokens readable, raw prod
+secrets denied) · git clean. Failures are printed but non-fatal — you still get
+your tree. `--no-verify` skips it. This is the Mac-relevant subset of the VPS
+battery (`scripts/check-env.md`), rewritten as plain bash: that battery is
+LLM-driven via `claude -p` against `~/.check-env/` scripts that only exist on
+the VM, and half its checks (rootless docker, systemd units, Playwright OS
+packages) have no meaning on a Mac worker.
+
+**Remote workers:** `worker --remote <name>` puts the worker **on the VPS**
+instead — a systemd unit and clone on the box, driven from claude.ai/code.
+Nothing lands on the Mac, so it doesn't cd you anywhere. This needs **operator**
+credentials (the VPS SSH key), not worker credentials, and the box must be up.
+
 `worker` is a **shell function**, not a script on `PATH` — only a function can
 change your shell's directory. `mac-bootstrap.sh` generates it at
 `~/.config/claude-vps/worker.zsh` (the operator repo path is baked in at
@@ -226,6 +242,8 @@ bash ~/code/claude-vps-operator/scripts/ssh-vps.sh hostname  # → claude-code-v
 | `.envrc` not loading | `exec zsh` after bootstrap (direnv hook was just added); or `direnv allow` in the clone |
 | extension session missing env | re-run `worker <name>` (re-renders `settings.local.json`); restart the session |
 | `worker: command not found` | `exec zsh` after bootstrap — it's a function sourced from `~/.zshrc`, not a binary on `PATH` |
+| `worker` reports a 403-wall FAIL | impersonation broke — re-run `mac-bootstrap.sh` (re-grants `tokenCreator`); until it passes, sessions in that tree may reach secrets they shouldn't |
+| `worker --remote` says no `~/.ssh/claude_gcp` | remote workers need operator mode — run `mac-operator-bootstrap.sh` |
 | `worker <name>` says the dir "is not a worktree" | something else already occupies `~/code/<name>` — move it or pick another name |
 | `supabase start` fails | OrbStack not running / `docker` missing |
 | `ssh claude-vps` hangs | box is destroyed/stopped, or zone in `~/.ssh/config` drifted from `terraform.tfvars` |
