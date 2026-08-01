@@ -401,9 +401,14 @@ fi
 cat >&2 <<'REMIND'
 You just pushed. Before declaring this work done, run the cleanup sweep:
 
-1. **Wait for CI green.** `gh pr checks --watch` until every required check
-   passes. If anything fails, fix and push again. The work is not "done"
-   until green.
+1. **Wait for CI green.** Use `gh run`, NOT `gh pr checks` — your token is a
+   fine-grained PAT and GitHub has no Checks permission for that token type,
+   so `gh pr checks` always fails with "Resource not accessible by personal
+   access token". Every gating check here is GitHub Actions, so:
+       gh run list --branch "$(git branch --show-current)" --limit 10
+       gh run watch <run-id> --exit-status
+   Repeat until every run passes. If anything fails, fix and push again. The
+   work is not "done" until green.
 
 2. **Memory sweep.** If this work surfaced a new convention, gotcha, or
    design decision future workers should know, add or extend the relevant
