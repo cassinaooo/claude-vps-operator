@@ -95,7 +95,8 @@ bash scripts/mac-operator-bootstrap.sh
 gh auth login        # if gh isn't already authenticated here
 ```
 
-What it does: adds terraform to the deps · fetches the shared `claude_gcp`
+What it does: adds terraform to the deps (from `hashicorp/tap` — terraform is
+no longer in homebrew-core) · fetches the shared `claude_gcp`
 VPS key from Secret Manager (`OPERATOR_VPS_SSH_KEY`) · adds the `claude-vps`
 host block to `~/.ssh/config` (IAP tunnel, zone-pinned) · clones the operator
 memory repo to `~/.claude-operator-memory` and symlinks it in.
@@ -104,8 +105,10 @@ The operator hooks (memory auto-push, post-push sweep) come **with the repo**
 (`.claude/settings.json`, project scope) — nothing else to configure.
 
 Manual leftovers:
-- **`terraform/terraform.tfvars` is gitignored** — copy it from WSL (Syncthing)
-  before any terraform apply from the Mac; it pins zone + machine shape.
+- **`terraform/terraform.tfvars` and `terraform/backend.hcl` are gitignored** —
+  copy both from WSL (Syncthing) before any terraform run from the Mac; tfvars
+  pins zone + machine shape, backend.hcl points `terraform init` at the GCS
+  state bucket (see `backend.hcl.example`).
 - **Match terraform CLI versions across hosts before the first apply.**
   `required_version = ">= 1.5"` accepts any newer CLI, but an apply writes the
   CLI's version into the state file and an older CLI on the other host will
