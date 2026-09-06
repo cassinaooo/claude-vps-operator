@@ -35,6 +35,23 @@ Three layers:
 - Talk to the **Operator** to *manage the system*; talk to a **worker** to
   *do project work*.
 
+### GCS buckets
+
+All in `reader-app-496702`, US-CENTRAL1, uniform bucket-level access. The
+first four are defined in this repo's `terraform/`; `ui-previews` belongs to
+the reader-app terraform.
+
+| Bucket | Purpose | Public? |
+|---|---|---|
+| `-vps-backups` | SSH key + session transcripts, restored at boot. Versioned, `force_destroy = false` | No |
+| `vps-transfer-area` | Workers stage files and share them via short-lived signed URLs. 7-day lifecycle delete | No |
+| `-app-tfstate` | Reader-app terraform state (separate from this repo's state) | No |
+| `-book-page-images` | Per-page renders of source PDFs for the side-by-side translation reader | **Yes — `allUsers` read** |
+| `-ui-previews` | UI preview artifacts (reader-app terraform, not this repo) | No |
+
+`terraform destroy` in the destroy-vps skill is `-target`ed at the instance
+and firewall only, so none of these are touched by a VM teardown.
+
 ## Persistence model
 
 | State | Where it lives | Survives VM destroy? |
@@ -433,6 +450,8 @@ For brand-new secret names that the VM needs to read, also add the name to `vm_s
 **5. Claude OAuth on the VM is not persisted, by design.** Workers need a fresh interactive OAuth session for the workspace trust dialog anyway. `/login` is required after every VM recreation. The `claude-credentials` Secret Manager entry and `upload-claude-credentials.sh` script were removed.
 
 **6. `Bash(VAR=value cmd)` is matched on `VAR=` prefix, not on `cmd`.** `NODE_ENV=test npm run test` will prompt even when both `NODE_ENV=*` and `npm:*` are allowed. Use `export NODE_ENV=test` on a separate line, or pass config as script flags.
+
+**7. `-book-page-images` is world-readable by construction, and its public read can be revoked out from under you.** It carries an `allUsers` → `objectViewer` binding, so anything written there is public — never stage sensitive material in it. The binding only works while `constraints/storage.publicAccessPrevention` stays unenforced at the org level (it currently is: `booleanPolicy: {}`). GCS accepts only `inherited` or `enforced`, so there is no way to pin public access open from terraform; if the org ever enforces it, the reader's images start 403ing and nothing in the app will point at the cause. Public read also covers *serving only* — the write grant is the VM service account alone, so moving the render step to CI or the app runtime needs a new `objectAdmin` grant.
 
 ## Layout
 
