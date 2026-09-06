@@ -28,6 +28,11 @@ output "transfer_bucket" {
   value       = "gs://${google_storage_bucket.transfer_area.name}"
 }
 
+output "book_page_images_bucket" {
+  description = "Public GCS bucket for per-page PDF renders. Objects are world-readable at https://storage.googleapis.com/<bucket>/<object> — never put anything sensitive here."
+  value       = "gs://${google_storage_bucket.book_page_images.name}"
+}
+
 output "gcloud_start_command" {
   description = "Start the VM."
   value       = "gcloud compute instances start ${var.instance_name} --zone=${var.zone} --project=${var.project_id}"

@@ -188,6 +188,42 @@ resource "google_service_account_iam_member" "vps_sign_blobs" {
   member             = "serviceAccount:${google_service_account.claude_vps.email}"
 }
 
+# Book page images — per-page renders of source PDFs, served to readers by the
+# side-by-side translation surface. Public read rather than signed URLs: a
+# reader page loads many images at once, and signed URLs are single-object, so
+# they break multi-asset pages (the lesson the ui-previews bucket taught us).
+# Contents are derived artifacts, re-renderable from the source PDFs, so no
+# versioning. Nothing here should ever be non-public — treat the bucket as
+# world-readable by construction and keep anything sensitive out of it.
+resource "google_storage_bucket" "book_page_images" {
+  name          = "${var.project_id}-book-page-images"
+  location      = var.region
+  force_destroy = false
+
+  uniform_bucket_level_access = true
+
+  # "inherited" is the default, stated explicitly because the allUsers binding
+  # below depends on it: GCS offers only "inherited" or "enforced", so there is
+  # no way to pin public access open. If the org ever enforces public access
+  # prevention, that binding stops working and the reader's images 403.
+  public_access_prevention = "inherited"
+}
+
+resource "google_storage_bucket_iam_member" "book_page_images_public_read" {
+  bucket = google_storage_bucket.book_page_images.name
+  role   = "roles/storage.objectViewer"
+  member = "allUsers"
+}
+
+# VM SA writes the pipeline's rendered pages. If the render step later moves to
+# CI or the app runtime, that identity needs its own grant here — public read
+# covers serving, not writing.
+resource "google_storage_bucket_iam_member" "vps_book_page_images_write" {
+  bucket = google_storage_bucket.book_page_images.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.claude_vps.email}"
+}
+
 # --- Reader-app terraform CI infra ---
 # These resources support GitHub Actions running terraform for the reader-app
 # repo (separate from the operator terraform managing this VPS). Kept here
