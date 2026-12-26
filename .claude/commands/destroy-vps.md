@@ -46,7 +46,7 @@ ssh-keygen -f ~/.ssh/known_hosts -R claude-code-vps 2>/dev/null || true
 
 4. Confirm the VM is gone:
 ```bash
-gcloud compute instances list --project=reader-app-496702
+gcloud compute instances list --project="${GCP_PROJECT_ID:-$(gcloud config get-value project)}"
 ```
 
 Report success or any errors — including any UNPUSHED WORK findings from step 1.

@@ -15,7 +15,7 @@ if [[ "${1:-}" == "--remote" ]]; then
   if ! bash "$SCRIPT_DIR/list-workers.sh"; then
     echo "" >&2
     echo "Could not reach the VPS — it may be stopped or destroyed. Check with:" >&2
-    echo "  gcloud compute instances list --project=reader-app-496702" >&2
+    echo "  gcloud compute instances list --project=<your-gcp-project-id>" >&2
     exit 1
   fi
   exit 0

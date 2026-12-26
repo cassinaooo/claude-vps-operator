@@ -1,37 +1,46 @@
 #!/usr/bin/env bash
-# Sync GCP Secret Manager → GitHub Actions secrets for the reader-app repo.
+# Sync GCP Secret Manager → GitHub Actions secrets using an explicit ALLOWLIST.
 #
-# SM is the source of truth. Run this after rotating any secret in SM to
-# propagate the new value to GitHub Actions. Idempotent — safe to re-run.
+# SM is the source of truth. Only secrets explicitly required by GitHub Actions
+# workflows are synced — prod billing/runtime/DB secrets read directly by
+# Terraform from Secret Manager and VM-only tokens are NEVER mirrored into GH.
 #
 # Usage:
-#   ./scripts/sync-secrets-sm-to-gh.sh           # apply
-#   ./scripts/sync-secrets-sm-to-gh.sh --dry-run # show what would change, no writes
-#
-# Excludes VM-only secrets that don't belong in GH Actions.
+#   GCP_PROJECT_ID=my-project GITHUB_REPO=owner/repo ./scripts/sync-secrets-sm-to-gh.sh
+#   GCP_PROJECT_ID=my-project GITHUB_REPO=owner/repo ./scripts/sync-secrets-sm-to-gh.sh --dry-run
 
 set -euo pipefail
 
-PROJECT_ID="reader-app-496702"
-REPO="cassinaooo/reader-app"
+PROJECT_ID="${GCP_PROJECT_ID:-$(gcloud config get-value project 2>/dev/null || true)}"
+REPO="${GITHUB_REPO:?Set GITHUB_REPO=owner/repo}"
+[[ -n "$PROJECT_ID" ]] || { echo "Set GCP_PROJECT_ID or configure gcloud default project" >&2; exit 1; }
 
-# Secrets that live in SM but should NOT be mirrored to GH Actions.
-# Reasons inline so future-you knows why.
-EXCLUDE=(
-  "GH_TOKEN"        # GH Actions has built-in GITHUB_TOKEN; this PAT is for VM workers using `gh` CLI
-  "GITHUB_SSH_KEY"  # SSH key used by VM workers for git clones over ssh; GH Actions uses HTTPS
-  "CLOUDFLARE_OPERATOR_TOKEN"  # broad operator-only token; CI uses CLOUDFLARE_CI_TOKEN, agents CLOUDFLARE_AGENT_TOKEN
-  "CLOUDFLARE_EMAIL_ROUTING_TOKEN"  # operator-only (email routing setup); CI has no email concerns
-  "OPERATOR_VPS_SSH_KEY"  # private SSH key for the claude user on the VPS (Mac operator bootstrap); never CI's business
-)
-
-is_excluded() {
-  local name="$1"
-  for ex in "${EXCLUDE[@]}"; do
-    [[ "$name" == "$ex" ]] && return 0
-  done
-  return 1
-}
+# Explicit allowlist of secrets referenced by GitHub Actions workflows.
+# Override by passing SYNC_SECRETS="SECRET_A SECRET_B" in the environment.
+if [[ -n "${SYNC_SECRETS:-}" ]]; then
+  read -r -a ALLOWLIST <<< "$SYNC_SECRETS"
+else
+  ALLOWLIST=(
+    "VERCEL_TOKEN"
+    "VERCEL_ORG_ID"
+    "VERCEL_PROJECT_ID"
+    "VERCEL_PROTECTION_BYPASS"
+    "GOOGLE_CREDENTIALS"
+    "CLOUDFLARE_CI_TOKEN"
+    "SUPABASE_ACCESS_TOKEN"
+    "SUPABASE_PROJECT_REF"
+    "SUPABASE_DB_PASSWORD"
+    "NEXT_PUBLIC_SUPABASE_URL"
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
+    "SUPABASE_SECRET_KEY"
+    "AUTH_SECRET"
+    "AUTH_GOOGLE_ID"
+    "AUTH_GOOGLE_SECRET"
+    "POSTHOG_PROJECT_TOKEN_PROD"
+    "POSTHOG_PROJECT_TOKEN_PREVIEW"
+    "STRIPE_SANDBOX_SECRET_KEY"
+  )
+fi
 
 DRY_RUN=false
 if [[ "${1:-}" == "--dry-run" ]]; then
@@ -39,20 +48,15 @@ if [[ "${1:-}" == "--dry-run" ]]; then
   echo ">>> DRY RUN — no changes will be made"
 fi
 
-# Get the current SM secret list
-mapfile -t SM_SECRETS < <(gcloud secrets list --project="$PROJECT_ID" --format="value(name.basename())" 2>/dev/null | sort)
-
-# Get the current GH secret list (just names — values are write-only)
 mapfile -t GH_SECRETS < <(gh api "repos/${REPO}/actions/secrets" --jq '.secrets[].name' | sort)
 
 pushed=0
 skipped=0
-excluded=0
 
-for sm in "${SM_SECRETS[@]}"; do
-  if is_excluded "$sm"; then
-    echo "  SKIP (excluded): $sm"
-    excluded=$((excluded + 1))
+for sm in "${ALLOWLIST[@]}"; do
+  if ! gcloud secrets describe "$sm" --project="$PROJECT_ID" >/dev/null 2>&1; then
+    echo "  SKIP (not in SM): $sm"
+    skipped=$((skipped + 1))
     continue
   fi
 
@@ -65,15 +69,13 @@ for sm in "${SM_SECRETS[@]}"; do
     continue
   fi
 
-  # Fetch from SM, push to GH. gh secret set is idempotent.
-  value=$(gcloud secrets versions access latest --secret="$sm" --project="$PROJECT_ID" 2>/dev/null)
+  value=$(gcloud secrets versions access latest --secret="$sm" --project="$PROJECT_ID" 2>/dev/null || true)
   if [[ -z "$value" ]]; then
     echo "  SKIP (empty): $sm"
     skipped=$((skipped + 1))
     continue
   fi
-  # gh secret set reads from stdin when --body is omitted. (--body - would set
-  # the secret value to the literal string "-".)
+  # Omit --body so gh reads cleanly from stdin (never `--body -`).
   if printf '%s' "$value" | gh secret set "$sm" --repo "$REPO" > /dev/null 2>&1; then
     echo "  ✓ pushed: $sm"
     pushed=$((pushed + 1))
@@ -84,7 +86,6 @@ done
 
 echo
 echo "Summary:"
-echo "  pushed:   $pushed"
-echo "  skipped:  $skipped (empty values)"
-echo "  excluded: $excluded (VM-only, see EXCLUDE list in this script)"
-echo "  SM total: ${#SM_SECRETS[@]}"
+echo "  pushed:    $pushed"
+echo "  skipped:   $skipped"
+echo "  allowlist: ${#ALLOWLIST[@]}"

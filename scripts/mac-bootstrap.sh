@@ -12,14 +12,15 @@ set -euo pipefail
 
 [[ "$(uname)" == "Darwin" ]] || { echo "This script is for macOS."; exit 1; }
 
-PROJECT_ID="reader-app-496702"
+PROJECT_ID="${GCP_PROJECT_ID:-$(gcloud config get-value project 2>/dev/null || true)}"
+[[ -n "$PROJECT_ID" ]] || { echo "Set GCP_PROJECT_ID or run: gcloud config set project <id>" >&2; exit 1; }
 SA="claude-vps@${PROJECT_ID}.iam.gserviceaccount.com"
 # (No BUCKET/CANON_MEM anymore — worker memory is in-repo since PR #270.)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # --- 1. Dependencies (brew + npm) -------------------------------------------
 command -v brew >/dev/null || { echo "Install Homebrew first: https://brew.sh"; exit 1; }
-command -v gcloud >/dev/null || { echo "Install + configure gcloud first (project ${PROJECT_ID}, zone us-east1-c)."; exit 1; }
+command -v gcloud >/dev/null || { echo "Install + configure gcloud first (project ${PROJECT_ID}, configured compute/zone)."; exit 1; }
 
 echo ">>> Installing dependencies..."
 brew list node >/dev/null 2>&1 || brew install node

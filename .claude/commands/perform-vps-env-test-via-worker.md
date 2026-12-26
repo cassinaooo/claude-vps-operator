@@ -7,7 +7,7 @@ This skill is a human-in-the-loop flow: the operator starts a throwaway probe wo
 ### 1. Start a throwaway probe worker
 
 ```bash
-bash "$(git rev-parse --show-toplevel)"/scripts/start-worker.sh battery-probe https://github.com/cassinaooo/reader-app.git
+bash "$(git rev-parse --show-toplevel)"/scripts/start-worker.sh battery-probe "${TARGET_REPO_URL:-https://github.com/your-org/your-repo.git}"
 ```
 
 We use the reader-app repo because it's representative — the worker will land in a real project clone with `.claude/skills`, exposing any per-project issues alongside env issues.

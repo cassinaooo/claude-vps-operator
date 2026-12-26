@@ -10,14 +10,15 @@
 # can reach. Impersonating claude-vps@ preserves the exact 403/200 matrix the
 # VPS workers live under. One-time grant (bootstrap attempts it):
 #   gcloud iam service-accounts add-iam-policy-binding \
-#     claude-vps@reader-app-496702.iam.gserviceaccount.com \
+#     claude-vps@<your-gcp-project-id>.iam.gserviceaccount.com \
 #     --member="user:<you>" --role=roles/iam.serviceAccountTokenCreator
 #
 # Re-run after rotating any secret. Then re-run mac-link-worker.sh on each
 # clone to re-render its .claude/settings.local.json env block.
 set -euo pipefail
 
-PROJECT_ID="reader-app-496702"
+PROJECT_ID="${GCP_PROJECT_ID:-$(gcloud config get-value project 2>/dev/null || true)}"
+[[ -n "$PROJECT_ID" ]] || { echo "Set GCP_PROJECT_ID or run: gcloud config set project <id>" >&2; exit 1; }
 SA="claude-vps@${PROJECT_ID}.iam.gserviceaccount.com"
 TOKENS_FILE="$HOME/.config/claude-vps/tokens.env"
 

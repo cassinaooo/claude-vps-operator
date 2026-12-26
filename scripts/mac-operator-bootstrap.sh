@@ -18,14 +18,16 @@ set -euo pipefail
 
 [[ "$(uname)" == "Darwin" ]] || { echo "This script is for macOS."; exit 1; }
 
-PROJECT_ID="reader-app-496702"
+PROJECT_ID="${GCP_PROJECT_ID:-$(gcloud config get-value project 2>/dev/null || true)}"
+ZONE="${GCP_ZONE:-$(gcloud config get-value compute/zone 2>/dev/null || echo us-central1-a)}"
+[[ -n "$PROJECT_ID" ]] || { echo "Set GCP_PROJECT_ID or run: gcloud config set project <id>" >&2; exit 1; }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(dirname "$SCRIPT_DIR")"
-MEM_REPO="git@github.com:cassinaooo/claude-operator-memory.git"
+MEM_REPO="${OPERATOR_MEMORY_REPO:-}"
 
 # --- 1. Dependencies ----------------------------------------------------------
 command -v brew >/dev/null || { echo "Install Homebrew first: https://brew.sh"; exit 1; }
-command -v gcloud >/dev/null || { echo "Install + configure gcloud first (project ${PROJECT_ID}, zone us-east1-c)."; exit 1; }
+command -v gcloud >/dev/null || { echo "Install + configure gcloud first (project ${PROJECT_ID}, zone ${ZONE})."; exit 1; }
 
 echo ">>> Installing dependencies..."
 brew list node >/dev/null 2>&1 || brew install node
@@ -80,11 +82,11 @@ Host claude-vps
   HostName claude-code-vps
   User claude
   IdentityFile ~/.ssh/claude_gcp
-  ProxyCommand gcloud compute start-iap-tunnel %h %p --listen-on-stdin --project=reader-app-496702 --zone=us-east1-c
+  ProxyCommand gcloud compute start-iap-tunnel %h %p --listen-on-stdin --project=${PROJECT_ID} --zone=${ZONE}
   ServerAliveInterval 60
   ServerAliveCountMax 10
 SSHCFG
-  echo ">>> Added claude-vps host to ~/.ssh/config (zone us-east1-c — keep in sync with terraform.tfvars)."
+  echo ">>> Added claude-vps host to ~/.ssh/config (zone ${ZONE} — keep in sync with terraform.tfvars)."
 fi
 
 # --- 3. Operator memory (git-backed, multi-host) --------------------------------
@@ -122,7 +124,7 @@ fi
 if [[ ! -f "$REPO_DIR/terraform/terraform.tfvars" ]]; then
   echo ">>> NOTE: terraform/terraform.tfvars is missing (gitignored). Copy it from"
   echo "    the WSL box or Syncthing before running terraform here — it pins"
-  echo "    zone=us-east1-c and the machine shape. Without it, defaults apply."
+  echo "    zone=${ZONE} and the machine shape. Without it, defaults apply."
 fi
 
 echo ""

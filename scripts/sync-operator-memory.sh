@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Push any changes in operator memory to the private remote
-# (cassinaooo/claude-operator-memory).
+# Push any changes in operator memory to a private git remote (optional).
 #
 # Wired as a PostToolUse hook on Edit|Write in the REPO's .claude/settings.json
 # (project scope — portable across hosts; paths via $CLAUDE_PROJECT_DIR).
@@ -36,7 +35,6 @@ if [[ -z "$(git status --porcelain)" ]]; then
 fi
 
 git add -A
-git -c user.email="willianscfa@gmail.com" -c user.name="Cassiano" \
-  commit -q -m "memory: $(hostname -s) $(date -Iseconds)"
+git commit -q -m "memory: $(hostname -s) $(date -Iseconds)"
 git pull --rebase -q 2>/dev/null || { git rebase --abort 2>/dev/null || true; }
 git push -q 2>/dev/null || echo "WARN: memory push failed (offline or diverged) — will retry on next edit" >&2

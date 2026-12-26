@@ -42,9 +42,21 @@ variable "ssh_user" {
 }
 
 variable "transfer_bucket_name" {
-  description = "Name of the GCS bucket workers use to stage files for signed-URL sharing."
+  description = "Optional custom GCS bucket name for worker file transfers (defaults to <project_id>-vps-transfer)."
   type        = string
-  default     = "vps-transfer-area"
+  default     = ""
+}
+
+variable "vm_secrets" {
+  description = "Secret Manager secret IDs (SCREAMING_SNAKE_CASE) the worker VM SA is granted narrow secretAccessor on."
+  type        = set(string)
+  default     = ["GH_TOKEN", "GITHUB_SSH_KEY"]
+}
+
+variable "enable_vertex_ai" {
+  description = "Enable Vertex AI API and grant the worker VM SA roles/aiplatform.user."
+  type        = bool
+  default     = false
 }
 
 variable "ssh_pubkey_path" {

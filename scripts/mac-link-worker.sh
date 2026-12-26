@@ -28,7 +28,8 @@ CLONE="$(cd "$CLONE" && pwd)"
 (cd "$CLONE" && git rev-parse --is-inside-work-tree >/dev/null 2>&1) \
   || { echo "$CLONE is not a git working tree"; exit 1; }
 
-PROJECT_ID="reader-app-496702"
+PROJECT_ID="${GCP_PROJECT_ID:-$(gcloud config get-value project 2>/dev/null || true)}"
+[[ -n "$PROJECT_ID" ]] || { echo "Set GCP_PROJECT_ID or run: gcloud config set project <id>" >&2; exit 1; }
 SA="claude-vps@${PROJECT_ID}.iam.gserviceaccount.com"
 TOKENS_FILE="$HOME/.config/claude-vps/tokens.env"
 WORKER_KEY="$HOME/.ssh/id_worker_ed25519"
