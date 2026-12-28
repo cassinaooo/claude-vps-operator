@@ -18,7 +18,8 @@
 set -uo pipefail   # deliberately no -e: every check must run
 
 TREE="${1:?usage: mac-verify-worker.sh <tree-path>}"
-PROJECT_ID="<gcp-project>"
+PROJECT_ID="${GCP_PROJECT_ID:-$(gcloud config get-value project 2>/dev/null || true)}"
+[[ -n "$PROJECT_ID" ]] || { echo "Set GCP_PROJECT_ID or run: gcloud config set project <id>" >&2; exit 1; }
 TOKENS_FILE="$HOME/.config/claude-vps/tokens.env"
 SETTINGS="$TREE/.claude/settings.local.json"
 FAILS=0

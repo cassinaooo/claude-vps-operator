@@ -279,8 +279,10 @@ if [[ -n "$sentry_tok" ]]; then
   "$HOME/.local/bin/sentry-cli" --version >/dev/null 2>&1 || \
     curl -sL https://sentry.io/get-cli/ | INSTALL_DIR="$HOME/.local/bin" bash >/dev/null 2>&1 || true
   umask 077
-  printf '[auth]\ntoken=%s\n[defaults]\norg=<sentry-org>\nproject=reader-app\nurl=https://us.sentry.io\n' \
-    "$sentry_tok" > "$HOME/.sentryclirc"
+  SENTRY_ORG="${SENTRY_ORG:-your-sentry-org}"
+  SENTRY_PROJECT="${SENTRY_PROJECT:-your-sentry-project}"
+  printf '[auth]\ntoken=%s\n[defaults]\norg=%s\nproject=%s\nurl=https://us.sentry.io\n' \
+    "$sentry_tok" "$SENTRY_ORG" "$SENTRY_PROJECT" > "$HOME/.sentryclirc"
   chmod 600 "$HOME/.sentryclirc"
   echo ">>> Configured sentry-cli (read-only)"
 else
@@ -546,11 +548,13 @@ EOFCHECK
 
 cat > ~/.check-env/check-6.sh <<'EOFCHECK'
 #!/bin/bash
-SA="claude-vps@$(gcloud config get-value project 2>/dev/null).iam.gserviceaccount.com"
-echo "check-env-$(date +%s)" | gcloud storage cp - gs://<transfer-bucket>/check-env-test.txt
-URL=$(gcloud storage sign-url gs://<transfer-bucket>/check-env-test.txt --duration=5m --region=us-central1 --impersonate-service-account="$SA" --format="value(signed_url)" 2>/dev/null)
+PROJECT=$(gcloud config get-value project 2>/dev/null)
+BUCKET="${TRANSFER_BUCKET:-${PROJECT}-vps-transfer}"
+SA="claude-vps@${PROJECT}.iam.gserviceaccount.com"
+echo "check-env-$(date +%s)" | gcloud storage cp - "gs://${BUCKET}/check-env-test.txt"
+URL=$(gcloud storage sign-url "gs://${BUCKET}/check-env-test.txt" --duration=5m --region=us-central1 --impersonate-service-account="$SA" --format="value(signed_url)" 2>/dev/null)
 curl -s -o /dev/null -w "%{http_code}\n" "$URL"
-gsutil rm gs://<transfer-bucket>/check-env-test.txt
+gsutil rm "gs://${BUCKET}/check-env-test.txt"
 EOFCHECK
 
 cat > ~/.check-env/check-7.sh <<'EOFCHECK'

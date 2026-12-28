@@ -39,7 +39,7 @@ while [[ "${1:-}" == --* ]]; do
 done
 
 NAME="${1:-}"
-REPO_URL="${2:-git@github.com:cassinaooo/reader-app.git}"
+REPO_URL="${2:-${DEFAULT_WORKER_REPO:?Pass a repo URL or set DEFAULT_WORKER_REPO}}"
 
 [[ -n "$NAME" ]] || die "usage: mac-worker.sh [--remote] [--no-verify] <name> [<repo-url>]"
 # Same charset as start-worker.sh on the VPS. Also keeps the name safe as both
@@ -63,7 +63,7 @@ if [[ "$REMOTE" == 1 ]]; then
   if ! bash "$SCRIPT_DIR/start-worker.sh" "$NAME" "$REPO_URL" >&2; then
     log ""
     die "start-worker.sh failed — the VPS may be stopped or destroyed. Check:
-    gcloud compute instances list --project=<gcp-project>
+    gcloud compute instances list --project="${GCP_PROJECT_ID:-$(gcloud config get-value project 2>/dev/null)}"
   A remote worker needs a running box; /create-vps brings one up."
   fi
   log ""

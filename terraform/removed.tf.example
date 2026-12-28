@@ -1,0 +1,86 @@
+# One-time state-migration helper when detaching app-specific resources into
+# the app repository's `terraform/bootstrap/` stack WITHOUT destroying live
+# GCP buckets, service accounts, or Secret Manager secrets.
+#
+# Usage:
+#   1. Copy this file to `removed.tf` (gitignored or temporary).
+#   2. Run `terraform plan` — verify every address below shows "will be forgotten"
+#      (0 destroys!).
+#   3. Run `terraform apply`.
+#   4. Delete `removed.tf`, then import the resources into `atrium/terraform/bootstrap/`.
+
+removed {
+  from = google_storage_bucket.book_page_images
+  lifecycle { destroy = false }
+}
+
+removed {
+  from = google_storage_bucket_iam_member.book_page_images_public_read
+  lifecycle { destroy = false }
+}
+
+removed {
+  from = google_storage_bucket_iam_member.vps_book_page_images_write
+  lifecycle { destroy = false }
+}
+
+removed {
+  from = google_storage_bucket.app_tfstate
+  lifecycle { destroy = false }
+}
+
+removed {
+  from = google_service_account.terraform
+  lifecycle { destroy = false }
+}
+
+removed {
+  from = google_storage_bucket_iam_member.terraform_state_admin
+  lifecycle { destroy = false }
+}
+
+# NOTE: `google_secret_manager_secret_iam_member.vps_terraform_key_access` is
+# deliberately NOT listed here so `terraform apply` actively REVOKES the VM
+# service account's access to GOOGLE_CREDENTIALS in live GCP. After apply,
+# verify with:
+#   gcloud secrets get-iam-policy GOOGLE_CREDENTIALS --project=<your-project>
+
+removed {
+  from = google_secret_manager_secret.terraform_sa_key
+  lifecycle { destroy = false }
+}
+
+removed {
+  from = google_service_account.reader_app_runtime
+  lifecycle { destroy = false }
+}
+
+removed {
+  from = google_project_iam_member.reader_app_runtime_aiplatform
+  lifecycle { destroy = false }
+}
+
+removed {
+  from = google_secret_manager_secret.reader_app_runtime_key
+  lifecycle { destroy = false }
+}
+
+removed {
+  from = google_secret_manager_secret_iam_member.terraform_runtime_key_access
+  lifecycle { destroy = false }
+}
+
+removed {
+  from = google_secret_manager_secret_iam_member.terraform_runtime_key_viewer
+  lifecycle { destroy = false }
+}
+
+removed {
+  from = google_secret_manager_secret_iam_member.terraform_app_secret_accessor
+  lifecycle { destroy = false }
+}
+
+removed {
+  from = google_secret_manager_secret_iam_member.terraform_app_secret_viewer
+  lifecycle { destroy = false }
+}

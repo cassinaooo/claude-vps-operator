@@ -31,7 +31,7 @@ hasn't happened. (Bit a real run on 2026-08-01.)
 ```bash
 gcloud compute ssh claude@claude-code-vps \
   --tunnel-through-iap \
-  --project=<gcp-project> \
+  --project="${GCP_PROJECT_ID:-$(gcloud config get-value project)}" \
   -- -t "claude"
 ```
 

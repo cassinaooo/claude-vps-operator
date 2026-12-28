@@ -15,8 +15,8 @@ clones get worker credentials, the rest of the Mac stays yours.
   ```bash
   gcloud auth login                                # CLI + the IAP ProxyCommand
   gcloud auth application-default login            # separate credential, used by terraform
-  gcloud config set project <gcp-project>
-  gcloud config set compute/zone us-east1-c        # must match terraform.tfvars
+  gcloud config set project <your-gcp-project-id>
+  gcloud config set compute/zone <your-gcp-zone>        # must match terraform.tfvars
   gcloud config set compute/region us-east1
   ```
   Both logins are needed for operator mode. `gcloud auth login` does **not**
@@ -180,7 +180,7 @@ conflicting VPS operations from both hosts at once.
 
 ### Syncthing secrets intake
 
-The `claude-sync` folder (id `<syncthing-folder-id>`) is the secrets handoff pipe: the
+The `claude-sync` folder (your Syncthing folder ID) is the secrets handoff pipe: the
 phone drops `.env`-style files, every paired host mirrors them. Pair the Mac
 with **both** the WSL box and the phone, so any two online devices sync
 directly and the phone doesn't depend on WSL being awake.
@@ -191,8 +191,8 @@ tailnet. Install the GUI app (`brew install --cask tailscale-app` — the
 mode, wrong shape for an interactive Mac), log in, then confirm:
 
 ```bash
-tailscale status                                  # Mac + <primary-host> listed
-curl -so /dev/null -w '%{http_code}\n' http://<tailscale-ip>:8384   # → 200
+tailscale status                                  # Mac + <primary-operator-host> listed
+curl -so /dev/null -w '%{http_code}\n' http://<primary-host-tailscale-ip>:8384   # → 200
 ```
 
 If that curl fails, the WSL box is asleep or its Syncthing died (a known flake
@@ -206,12 +206,12 @@ brew install syncthing && brew services start syncthing   # UI: localhost:8384
 
 1. Local UI → **Actions → Show ID**; give the Mac a real device name (it
    self-names as its LAN IP otherwise).
-2. On the WSL UI (`http://<tailscale-ip>:8384`, reachable from the Mac's own
+2. On the WSL UI (`http://<primary-host-tailscale-ip>:8384`, reachable from the Mac's own
    browser) → **Add Remote Device** → paste the Mac's ID → **Sharing** tab →
    tick `claude-sync` → Save.
 3. Back on the Mac UI, accept the incoming device, then accept the `claude-sync`
    folder invite. Set the device's Addresses to `dynamic` **plus**
-   `tcp://<tailscale-ip>:22000` — without the tailnet address the two connect
+   `tcp://<primary-host-tailscale-ip>:22000` — without the tailnet address the two connect
    through a public Syncthing relay instead of directly.
 4. Phone: Syncthing app → **Devices → ＋** → scan the QR from the Mac's
    Actions → Show ID → name it → tick `claude-sync` → save, then accept the
@@ -241,9 +241,9 @@ cd ~ && echo ${VERCEL_TOKEN:-unset}                         # unset
 
 # the 403 wall holds? (both from inside the clone)
 gcloud secrets versions access latest --secret=STRIPE_AGENT_SANDBOX_TOKEN \
-  --project=<gcp-project> >/dev/null && echo AGENT-OK   # succeeds
+  --project=<your-gcp-project-id> >/dev/null && echo AGENT-OK   # succeeds
 gcloud secrets versions access latest --secret=STRIPE_PROD_SECRET_KEY \
-  --project=<gcp-project> 2>&1 | grep -q PERMISSION_DENIED && echo WALL-OK
+  --project=<your-gcp-project-id> 2>&1 | grep -q PERMISSION_DENIED && echo WALL-OK
 
 # operator SSH to the box (operator mode, box must be up)
 bash ~/code/claude-vps-operator/scripts/ssh-vps.sh hostname  # → claude-code-vps
@@ -266,4 +266,4 @@ bash ~/code/claude-vps-operator/scripts/ssh-vps.sh hostname  # → claude-code-v
 | `ssh claude-vps` hangs | box is destroyed/stopped, or zone in `~/.ssh/config` drifted from `terraform.tfvars` |
 | memory files "missing" in a clone | the clone's branch predates the in-repo memory seeding — rebase on `main` |
 | `~/.claude-share/` empty on the Mac | Syncthing folder not accepted, or accepted at another path without the compat symlink — check `localhost:8384` |
-| Syncthing syncing but slow | device connected via a public relay — add `tcp://<tailscale-ip>:22000` to the WSL device's Addresses |
+| Syncthing syncing but slow | device connected via a public relay — add `tcp://<primary-host-tailscale-ip>:22000` to the WSL device's Addresses |

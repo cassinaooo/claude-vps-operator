@@ -23,10 +23,8 @@ iap_user = "user:you@example.com"
 project_id = "your-gcp-project-id"
 
 # --- Placement -------------------------------------------------------------
-# Keep zone in sync with three other places or SSH breaks: the `claude-vps`
-# block in ~/.ssh/config, `gcloud config get compute/zone`, and docs/MAC-SETUP.md.
-region = "us-east1"
-zone   = "us-east1-c"
+region = "us-central1"
+zone   = "us-central1-a"
 
 # --- Machine shape ---------------------------------------------------------
 
@@ -45,5 +43,9 @@ disk_size_gb = 80
 ssh_user        = "claude"
 ssh_pubkey_path = "~/.ssh/claude_gcp.pub"
 
-# Bucket workers stage files in for signed-URL sharing.
-transfer_bucket_name = "<transfer-bucket>"
+# Optional custom transfer bucket name (defaults to "<project_id>-vps-transfer").
+# transfer_bucket_name = ""
+
+# Secret Manager secret IDs the worker VM SA is allowed to read:
+# vm_secrets = ["GH_TOKEN", "GITHUB_SSH_KEY"]
+# enable_vertex_ai = false

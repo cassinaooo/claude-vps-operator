@@ -1,6 +1,6 @@
 output "ssh_config_snippet" {
   description = "Paste this into ~/.ssh/config on your WSL box for `ssh claude-vps` to work. Routes through Google IAP — no public IP exposure."
-  value = <<-EOT
+  value       = <<-EOT
 
     Host claude-vps
       HostName ${var.instance_name}
@@ -24,13 +24,8 @@ output "backup_bucket" {
 }
 
 output "transfer_bucket" {
-  description = "GCS bucket workers use to stage files. Generate signed URLs with: gcloud storage sign-url gs://<bucket>/<object> --duration=1h --region=us-central1"
+  description = "GCS bucket workers use to stage files. Generate signed URLs with: gcloud storage sign-url gs://<bucket>/<object> --duration=1h --region=<region>"
   value       = "gs://${google_storage_bucket.transfer_area.name}"
-}
-
-output "book_page_images_bucket" {
-  description = "Public GCS bucket for per-page PDF renders. Objects are world-readable at https://storage.googleapis.com/<bucket>/<object> — never put anything sensitive here."
-  value       = "gs://${google_storage_bucket.book_page_images.name}"
 }
 
 output "gcloud_start_command" {

@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.5"
+  required_version = ">= 1.7"
   required_providers {
     google = {
       source  = "hashicorp/google"
@@ -19,8 +19,9 @@ provider "google" {
   zone    = var.zone
 }
 
-# Enable the IAP API so we can use it for SSH tunneling.
+# Enable Vertex AI only when workers need Gemini access via metadata ADC.
 resource "google_project_service" "aiplatform" {
+  count              = var.enable_vertex_ai ? 1 : 0
   service            = "aiplatform.googleapis.com"
   disable_on_destroy = false
 }
@@ -36,45 +37,17 @@ resource "google_project_service" "secretmanager" {
   disable_on_destroy = false
 }
 
-# Empty secret containers for the worker CLI tokens. Values are uploaded
+# Empty secret containers for worker CLI tokens. Values are uploaded
 # out-of-band so they never appear in tfvars, state, or git:
 #
-#   gcloud secrets versions add VERCEL_TOKEN          --data-file=<(printf %s "$PAT")
-#   gcloud secrets versions add SUPABASE_ACCESS_TOKEN --data-file=<(printf %s "$PAT")
-#   gcloud secrets versions add GH_TOKEN              --data-file=<(printf %s "$PAT")
+#   gcloud secrets versions add GH_TOKEN       --data-file=<(printf %s "$PAT")
+#   gcloud secrets versions add GITHUB_SSH_KEY --data-file=- < ~/.ssh/id_ed25519
 #
-# Claude.ai auth is intentionally NOT in this list — Remote Control's docs
-# require an interactive `/login` on the VM, and replicating credentials across
-# machines is unsupported. The user accepts a one-time SSH-in per VM to /login.
-# A secret with no versions costs $0 and is skipped silently by the VM.
-locals {
-  # SCREAMING_SNAKE_CASE so SM secret name == env var name == GH Actions secret name.
-  # See refresh-cli-tokens in startup.sh for how the VM consumes these.
-  vm_secrets = toset([
-    "VERCEL_TOKEN",
-    "SUPABASE_ACCESS_TOKEN",
-    "GH_TOKEN",
-    "GITHUB_SSH_KEY",
-    "SENTRY_DEBUG_TOKEN", # read-only Sentry token — worker log/error debugging
-    # Stripe restricted keys for agents. Workers get ONLY these — full-access
-    # sandbox + read-only prod. The raw STRIPE_PROD_* keys are deliberately
-    # NOT in this set: the VM SA must never be able to read them.
-    "STRIPE_AGENT_SANDBOX_TOKEN",
-    "STRIPE_AGENT_PROD_TOKEN",
-    # PostHog restricted keys for agents — full dev+preview, read-only prod.
-    # Containers pre-existed (created out-of-band); imported into state.
-    "POSTHOG_AGENT_DEV_PREVIEW_TOKEN",
-    "POSTHOG_AGENT_PROD_TOKEN",
-    # Cloudflare read-only token for agents (account token "claude-agent":
-    # Zone Read + DNS Read, all zones). CI uses CLOUDFLARE_CI_TOKEN (GH-only);
-    # the broad claude-operator token stays operator-side in SM, excluded
-    # from the GH sync. Container pre-existed; imported into state.
-    "CLOUDFLARE_AGENT_TOKEN",
-  ])
-}
-
+# Claude.ai auth is intentionally NOT in this list — Remote Control requires an
+# interactive `/login` on the VM, and replicating credentials across machines is
+# unsupported. A secret with no versions costs $0 and is skipped silently by the VM.
 resource "google_secret_manager_secret" "vm_secrets" {
-  for_each  = local.vm_secrets
+  for_each  = var.vm_secrets
   secret_id = each.key
   replication {
     auto {}
@@ -110,9 +83,9 @@ resource "google_service_account" "claude_vps" {
   display_name = "Claude VPS — minimal-perms SA"
 }
 
-# Vertex AI — workers can call Gemini models via the aiplatform REST API.
-# The token is obtained from the metadata server: gcloud auth print-access-token
+# Optional Vertex AI access — workers can call Gemini via metadata ADC.
 resource "google_project_iam_member" "vps_aiplatform_user" {
+  count      = var.enable_vertex_ai ? 1 : 0
   project    = var.project_id
   role       = "roles/aiplatform.user"
   member     = "serviceAccount:${google_service_account.claude_vps.email}"
@@ -149,6 +122,10 @@ resource "google_storage_bucket" "backups" {
   versioning {
     enabled = true
   }
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "google_storage_bucket_iam_member" "vps_backup_write" {
@@ -159,8 +136,12 @@ resource "google_storage_bucket_iam_member" "vps_backup_write" {
 
 # Transfer area bucket — workers upload files and generate short-lived signed
 # URLs to share them (e.g. screenshots) without making the bucket public.
+locals {
+  transfer_bucket_name = var.transfer_bucket_name != "" ? var.transfer_bucket_name : "${var.project_id}-vps-transfer"
+}
+
 resource "google_storage_bucket" "transfer_area" {
-  name          = var.transfer_bucket_name
+  name          = local.transfer_bucket_name
   location      = var.region
   force_destroy = true
 
@@ -186,196 +167,6 @@ resource "google_service_account_iam_member" "vps_sign_blobs" {
   service_account_id = google_service_account.claude_vps.name
   role               = "roles/iam.serviceAccountTokenCreator"
   member             = "serviceAccount:${google_service_account.claude_vps.email}"
-}
-
-# Book page images — per-page renders of source PDFs, served to readers by the
-# side-by-side translation surface. Public read rather than signed URLs: a
-# reader page loads many images at once, and signed URLs are single-object, so
-# they break multi-asset pages (the lesson the ui-previews bucket taught us).
-# Contents are derived artifacts, re-renderable from the source PDFs, so no
-# versioning. Nothing here should ever be non-public — treat the bucket as
-# world-readable by construction and keep anything sensitive out of it.
-resource "google_storage_bucket" "book_page_images" {
-  name          = "${var.project_id}-book-page-images"
-  location      = var.region
-  force_destroy = false
-
-  uniform_bucket_level_access = true
-
-  # "inherited" is the default, stated explicitly because the allUsers binding
-  # below depends on it: GCS offers only "inherited" or "enforced", so there is
-  # no way to pin public access open. If the org ever enforces public access
-  # prevention, that binding stops working and the reader's images 403.
-  public_access_prevention = "inherited"
-}
-
-resource "google_storage_bucket_iam_member" "book_page_images_public_read" {
-  bucket = google_storage_bucket.book_page_images.name
-  role   = "roles/storage.objectViewer"
-  member = "allUsers"
-}
-
-# VM SA writes the pipeline's rendered pages. If the render step later moves to
-# CI or the app runtime, that identity needs its own grant here — public read
-# covers serving, not writing.
-resource "google_storage_bucket_iam_member" "vps_book_page_images_write" {
-  bucket = google_storage_bucket.book_page_images.name
-  role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${google_service_account.claude_vps.email}"
-}
-
-# --- Reader-app terraform CI infra ---
-# These resources support GitHub Actions running terraform for the reader-app
-# repo (separate from the operator terraform managing this VPS). Kept here
-# rather than in a separate repo because they're shared project-wide infra.
-
-# Versioned bucket holding the reader-app's terraform state.
-resource "google_storage_bucket" "app_tfstate" {
-  name          = "${var.project_id}-app-tfstate"
-  location      = var.region
-  force_destroy = false
-
-  uniform_bucket_level_access = true
-
-  versioning {
-    enabled = true
-  }
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-# Dedicated SA used by GitHub Actions (and optionally by workers on the VM
-# via the GOOGLE_CREDENTIALS secret) to read/write the app tfstate and run
-# terraform plan/apply for app resources. Roles for managing actual app
-# resources are added on-demand as the app's terraform grows.
-resource "google_service_account" "terraform" {
-  account_id   = "terraform"
-  display_name = "Terraform CI"
-  description  = "Used by GitHub Actions to apply reader-app terraform"
-}
-
-resource "google_storage_bucket_iam_member" "terraform_state_admin" {
-  bucket = google_storage_bucket.app_tfstate.name
-  role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${google_service_account.terraform.email}"
-}
-
-# SA key for the terraform SA, stored in Secret Manager so it can be:
-#   - fetched by GH Actions (via the GOOGLE_CREDENTIALS GH Actions secret,
-#     which is set manually from a key version)
-#   - fetched by workers on the VM (claude-vps SA has secretAccessor below)
-#
-# The key itself is created out-of-band (gcloud iam service-accounts keys
-# create) and uploaded to this secret. Terraform only manages the container,
-# not the key value, so the key never lives in tfstate.
-resource "google_secret_manager_secret" "terraform_sa_key" {
-  secret_id = "GOOGLE_CREDENTIALS"
-  replication {
-    auto {}
-  }
-  depends_on = [google_project_service.secretmanager]
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-resource "google_secret_manager_secret_iam_member" "vps_terraform_key_access" {
-  secret_id = google_secret_manager_secret.terraform_sa_key.id
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.claude_vps.email}"
-}
-
-# --- Reader-app runtime SA ---
-# Used by the deployed app (on Vercel) to call Vertex AI for Gemini TTS and
-# any other runtime GCP needs. Lives here (not in the app repo) so the app's
-# terraform CI SA doesn't need project-level IAM admin roles — it only needs
-# narrow secretAccessor on the one secret below, granted right here.
-resource "google_service_account" "reader_app_runtime" {
-  account_id   = "reader-app-runtime"
-  display_name = "Reader app runtime"
-  description  = "Used by reader-app on Vercel to call GCP services (Vertex AI Gemini, etc.) at runtime"
-}
-
-resource "google_project_iam_member" "reader_app_runtime_aiplatform" {
-  project    = var.project_id
-  role       = "roles/aiplatform.user"
-  member     = "serviceAccount:${google_service_account.reader_app_runtime.email}"
-  depends_on = [google_project_service.aiplatform]
-}
-
-# SA key for the reader-app-runtime SA, stored in Secret Manager. Key value
-# is uploaded out-of-band; terraform only manages the container. The app's
-# terraform reads this via a google_secret_manager_secret_version data source
-# and pushes the value to Vercel as env var GOOGLE_APPLICATION_CREDENTIALS_JSON.
-resource "google_secret_manager_secret" "reader_app_runtime_key" {
-  secret_id = "GOOGLE_APPLICATION_CREDENTIALS_JSON"
-  replication {
-    auto {}
-  }
-  depends_on = [google_project_service.secretmanager]
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-# Narrow grants: the app's terraform CI SA can read THIS secret only.
-# Two roles needed: secretAccessor (read payload via versions.access) and
-# viewer (read metadata via versions.get/list). The terraform data source
-# `google_secret_manager_secret_version` with `version = "latest"` calls
-# versions.list to resolve "latest" → version number, then versions.access.
-# secretAccessor alone is insufficient; plan errors with 403 on
-# secretmanager.versions.get. Both grants scoped to this one secret —
-# no project-level authority.
-resource "google_secret_manager_secret_iam_member" "terraform_runtime_key_access" {
-  secret_id = google_secret_manager_secret.reader_app_runtime_key.id
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.terraform.email}"
-}
-
-resource "google_secret_manager_secret_iam_member" "terraform_runtime_key_viewer" {
-  secret_id = google_secret_manager_secret.reader_app_runtime_key.id
-  role      = "roles/secretmanager.viewer"
-  member    = "serviceAccount:${google_service_account.terraform.email}"
-}
-
-# --- App-side SM secrets the terraform CI SA needs to read ---
-# These SM secrets are created out-of-band (gcloud) and consumed by the
-# reader-app's terraform via google_secret_manager_secret_version data
-# sources to wire Vercel env vars. Both roles needed: secretAccessor (read
-# payload) + viewer (read metadata to resolve "latest"). Same pattern as
-# the reader_app_runtime_key grants above. Add a name to this set when a
-# new SM secret is wired into the app's terraform/env_vars.tf.
-locals {
-  app_tf_readable_secrets = toset([
-    "SENTRY_DSN",
-    "SENTRY_CI_AUTH_TOKEN",
-    "SENTRY_ORG",
-    "SENTRY_PROJECT",
-    "MCP_AUTH_SECRET",
-    # Stripe payments — sandbox for dev/preview, prod for production.
-    "STRIPE_SANDBOX_PUBLISHABLE_KEY",
-    "STRIPE_SANDBOX_SECRET_KEY",
-    "STRIPE_PROD_PUBLISHABLE_KEY",
-    "STRIPE_PROD_SECRET_KEY",
-    "STRIPE_SANDBOX_WEBHOOK_SECRET",
-    "STRIPE_PROD_WEBHOOK_SECRET",
-  ])
-}
-
-resource "google_secret_manager_secret_iam_member" "terraform_app_secret_accessor" {
-  for_each  = local.app_tf_readable_secrets
-  secret_id = "projects/${var.project_id}/secrets/${each.key}"
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.terraform.email}"
-}
-
-resource "google_secret_manager_secret_iam_member" "terraform_app_secret_viewer" {
-  for_each  = local.app_tf_readable_secrets
-  secret_id = "projects/${var.project_id}/secrets/${each.key}"
-  role      = "roles/secretmanager.viewer"
-  member    = "serviceAccount:${google_service_account.terraform.email}"
 }
 
 # Grant the operator IAP tunnel access. Without this, IAM blocks the tunnel
